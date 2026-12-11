@@ -1,0 +1,45 @@
+# GPSDO Monitor
+
+A zero-dependency, offline-capable **Web Serial** telemetry monitor, serial terminal, navigation viewer, and **CASIC** configurator for GPSDO units and standalone **ATGM336H / AT6558** GNSS modules.
+
+## Target Hardware & Firmware
+
+This application is primarily designed as a companion web UI for the following GPSDO firmware projects:
+
+- **BH3SAP GPSDO Firmware:** https://github.com/ESS-1/gpsdo-fw
+- **MDO-1A GPSDO Firmware:** https://github.com/ESS-1/gpsdo-fw-mdo-1a
+
+It can also be used directly with any standalone **ATGM336H** or **AT6558** GNSS module connected via a USB-UART adapter (or via a transparent UART passthrough / PC communication port): NMEA/CASIC parsing, satellite sky plot, world map, terminal, and full CASIC module configuration all work independently without GPSDO `$PGDOS` telemetry.
+
+## Features
+
+- **Monitor:** Live GPSDO `$PGDOS` status, frequency error (`PPB`) history chart, PWM/lock metrics, NMEA validity counters, and recent frame log.
+- **Terminal:** Mixed NMEA, `$PGDOS`, TX, and binary (`CASIC` / `UBX`) packet log with protocol decoders, hex view, filters, and quick command presets.
+- **ATGM336H / AT6558 Control:**
+  - TCXO clock, frequency drift, and 1PPS diagnostics (`MON-VER`, `NAV-TIMEUTC`, `TIM-TP`)
+  - GNSS constellations (`CFG-GNSS`), fix/output rate (`CFG-RATE`), NMEA sentence filter
+  - Binary message control (`CFG-MSG`), navigation engine (`CFG-NAVX`), 1PPS time pulse (`CFG-TP`), timing/survey-in mode (`CFG-TMODE`), Flash/BBR save (`CFG-CFG`), and receiver reset (`CFG-RST`)
+- **Navigation:** Live coordinates, speed/heading, DOP values, world position map, SVG sky plot, and per-constellation satellite SNR/status table.
+- **100% Offline & Client-Side:** No external CDNs, fonts, API calls, or backend required. All serial data stays locally in the browser.
+
+## Usage
+
+### Browser Requirements
+
+Requires a Chromium-based desktop browser with **Web Serial API** support (Google Chrome, Microsoft Edge, Brave, Opera).
+
+### Running Locally
+
+Just open `index.html` directly in your browser, select the baud rate (default `115200`), and click **Connect**.
+
+Alternatively, if you prefer serving it over loopback HTTP (or if your browser restricts Web Serial on `file://`):
+
+```bash
+node serve-local.js
+```
+
+Then open `http://127.0.0.1:8183/`.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
