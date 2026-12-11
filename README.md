@@ -2,6 +2,8 @@
 
 A zero-dependency, offline-capable **Web Serial** telemetry monitor, serial terminal, navigation viewer, and **CASIC** configurator for GPSDO units and standalone **ATGM336H / AT6558** GNSS modules.
 
+**Live App (no download required):** https://ess-1.github.io/gpsdo-monitor/
+
 ## Target Hardware & Firmware
 
 This application is primarily designed as a companion web UI for the following GPSDO firmware projects:
@@ -27,6 +29,10 @@ It can also be used directly with any standalone **ATGM336H** or **AT6558** GNSS
 ### Browser Requirements
 
 Requires a Chromium-based desktop browser with **Web Serial API** support (Google Chrome, Microsoft Edge, Brave, Opera).
+
+### Running Online
+
+Open **https://ess-1.github.io/gpsdo-monitor/** in a supported browser, select the baud rate (default `115200`), and click **Connect**. No installation required — all serial data is processed locally in your browser.
 
 ### Running Locally
 
