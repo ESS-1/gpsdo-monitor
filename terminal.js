@@ -1,6 +1,7 @@
 (function () {
   const DEFAULT_MAX_LOG_ENTRIES = 1200;
   const LOG_LIMIT_STORAGE_KEY = "gpsdoTerminalLogLimit";
+  const FILTERS_STORAGE_KEY = "gpsdoTerminalFilters";
   const LOG_FLUSH_MS = 250;
 
   const CASIC_MESSAGE_NAMES = {
@@ -619,15 +620,58 @@
     updateCounts();
   });
 
-  [
-    elements.filterNmea,
-    elements.filterPgdos,
-    elements.filterBinary,
-    elements.filterTx,
-    elements.showHex,
-    elements.autoScroll
-  ].forEach((el) => {
-    el.addEventListener("change", renderLog);
+  const filterCheckboxes = [
+    ["filterNmea", elements.filterNmea],
+    ["filterPgdos", elements.filterPgdos],
+    ["filterBinary", elements.filterBinary],
+    ["filterTx", elements.filterTx],
+    ["showHex", elements.showHex],
+    ["autoScroll", elements.autoScroll]
+  ];
+
+  function saveFilterSettings() {
+    try {
+      const payload = {};
+      for (const [key, el] of filterCheckboxes) {
+        if (el) {
+          payload[key] = Boolean(el.checked);
+        }
+      }
+      window.localStorage?.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_err) {
+      // Ignore storage quota/private mode errors.
+    }
+  }
+
+  function restoreFilterSettings() {
+    try {
+      const raw = window.localStorage?.getItem(FILTERS_STORAGE_KEY);
+      if (!raw) {
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") {
+        return;
+      }
+      for (const [key, el] of filterCheckboxes) {
+        if (el && typeof parsed[key] === "boolean") {
+          el.checked = parsed[key];
+        }
+      }
+    } catch (_err) {
+      // Ignore malformed storage or private mode errors.
+    }
+  }
+
+  restoreFilterSettings();
+
+  filterCheckboxes.forEach(([, el]) => {
+    if (el) {
+      el.addEventListener("change", () => {
+        saveFilterSettings();
+        renderLog();
+      });
+    }
   });
 
   if (elements.logLimit) {

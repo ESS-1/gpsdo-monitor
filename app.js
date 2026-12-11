@@ -2,6 +2,58 @@ const GAP_SECONDS = 2;
 const MAX_POINTS = 600;
 const RENDER_INTERVAL_MS = 250;
 const UNSET_S32_HEX = "7FFFFFFF";
+const BAUD_STORAGE_KEY = "gpsdoBaudRate";
+const TAB_STORAGE_KEY = "gpsdoActiveTab";
+
+function readStorage(key) {
+  try {
+    return window.localStorage?.getItem(key) ?? null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage?.setItem(key, String(value));
+  } catch (_err) {
+    // Ignore storage quota/private mode errors.
+  }
+}
+
+function normalizeBaudRate(value) {
+  const parsed = Math.round(Number(value));
+  return Number.isFinite(parsed) && parsed >= 300 && parsed <= 4000000 ? parsed : null;
+}
+
+function activateTab(tabId, persist) {
+  if (!tabId) {
+    return false;
+  }
+  const targetButton = Array.from(document.querySelectorAll(".tab-button"))
+    .find((button) => button.dataset.tabTarget === tabId);
+  const targetPanel = document.getElementById(tabId);
+  if (!targetButton || !targetPanel || !targetPanel.classList.contains("tab-panel")) {
+    return false;
+  }
+  document.querySelectorAll(".tab-button").forEach((item) => {
+    item.classList.toggle("active", item === targetButton);
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel === targetPanel);
+  });
+  if (persist) {
+    writeStorage(TAB_STORAGE_KEY, tabId);
+  }
+  if (tabId === "monitorTab") {
+    drawChart();
+  } else if (tabId === "terminalTab") {
+    window.terminalFlushLog?.();
+  }
+  window.onGpsdoTabChange?.(tabId);
+  window.satellitesOnTabChange?.(tabId);
+  return true;
+}
 
 const elements = {
   baudInput: document.getElementById("baudInput"),
@@ -855,10 +907,10 @@ async function connectSerial() {
   elements.connectBtn.disabled = true;
 
   try {
-    const parsedBaud = Math.round(Number(elements.baudInput.value));
-    const baudRate = Number.isFinite(parsedBaud) && parsedBaud >= 300 && parsedBaud <= 4000000 ? parsedBaud : 115200;
+    const baudRate = normalizeBaudRate(elements.baudInput.value) ?? 115200;
     elements.baudInput.value = String(baudRate);
     state.baudRate = baudRate;
+    writeStorage(BAUD_STORAGE_KEY, baudRate);
     state.serialPort = await navigator.serial.requestPort();
     await state.serialPort.open({ baudRate });
     state.serialReader = state.serialPort.readable.getReader();
@@ -1024,22 +1076,30 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+elements.baudInput.addEventListener("change", () => {
+  const baudRate = normalizeBaudRate(elements.baudInput.value);
+  if (baudRate !== null) {
+    elements.baudInput.value = String(baudRate);
+    state.baudRate = baudRate;
+    writeStorage(BAUD_STORAGE_KEY, baudRate);
+  }
+});
+
 document.querySelectorAll(".tab-button").forEach((button) => {
   button.addEventListener("click", () => {
-    document.querySelectorAll(".tab-button").forEach((item) => {
-      item.classList.toggle("active", item === button);
-    });
-    document.querySelectorAll(".tab-panel").forEach((panel) => {
-      panel.classList.toggle("active", panel.id === button.dataset.tabTarget);
-    });
-    if (button.dataset.tabTarget === "monitorTab") {
-      drawChart();
-    } else if (button.dataset.tabTarget === "terminalTab") {
-      window.terminalFlushLog?.();
-    }
-    window.onGpsdoTabChange?.(button.dataset.tabTarget);
-    window.satellitesOnTabChange?.(button.dataset.tabTarget);
+    activateTab(button.dataset.tabTarget, true);
   });
 });
+
+const savedBaud = normalizeBaudRate(readStorage(BAUD_STORAGE_KEY));
+if (savedBaud !== null) {
+  elements.baudInput.value = String(savedBaud);
+  state.baudRate = savedBaud;
+}
+
+const savedTab = readStorage(TAB_STORAGE_KEY);
+if (savedTab) {
+  activateTab(savedTab, false);
+}
 
 render();
