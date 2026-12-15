@@ -239,13 +239,27 @@ function parsePgdosFrame(payload, frame) {
 
 function detectNmeaModuleHint(payload) {
   if (payload.startsWith("PCAS")) {
-    state.stats.nmeaModuleHint = "ATGM336H";
+    state.stats.nmeaModuleHint = "CASIC (ATGM)";
     state.stats.nmeaHintReason = "PCAS NMEA frame";
+    return;
+  }
+  if (payload.startsWith("PMTK")) {
+    state.stats.nmeaModuleHint = "MTK / Quectel";
+    state.stats.nmeaHintReason = "PMTK NMEA frame";
     return;
   }
   if (/^G[PNLBA]TXT,/.test(payload)) {
     const upper = payload.toUpperCase();
-    if (
+    if (upper.includes("ATGM336H")) {
+      state.stats.nmeaModuleHint = "ATGM336H";
+      state.stats.nmeaHintReason = "CASIC TXT banner";
+    } else if (upper.includes("ATGM332D")) {
+      state.stats.nmeaModuleHint = "ATGM332D";
+      state.stats.nmeaHintReason = "CASIC TXT banner";
+    } else if (upper.includes("ATGM338H")) {
+      state.stats.nmeaModuleHint = "ATGM338H";
+      state.stats.nmeaHintReason = "CASIC TXT banner";
+    } else if (
       upper.includes("ATGM") ||
       upper.includes("AT6558") ||
       upper.includes("MA=CASIC") ||
@@ -256,9 +270,17 @@ function detectNmeaModuleHint(payload) {
       upper.includes("ANTENNA OPEN") ||
       upper.includes("ANTENNA SHORT")
     ) {
-      state.stats.nmeaModuleHint = "ATGM336H";
+      state.stats.nmeaModuleHint = "CASIC (ATGM)";
       state.stats.nmeaHintReason = "CASIC TXT banner";
-    } else if (upper.includes("U-BLOX") || upper.includes("UBLOX") || upper.includes("MOD=")) {
+    } else if (
+      upper.includes("U-BLOX") ||
+      upper.includes("UBLOX") ||
+      upper.includes("MOD=") ||
+      upper.includes("HW UBX") ||
+      upper.includes("FWVER=") ||
+      upper.includes("ROM CORE") ||
+      upper.includes("ANTSUPERV=")
+    ) {
       state.stats.nmeaModuleHint = "U-BLOX";
       state.stats.nmeaHintReason = "u-blox TXT banner";
     }
@@ -505,7 +527,7 @@ function resolveBinarySummary() {
     moduleDetail = "Both CASIC & UBX frames seen";
     moduleTone = "tone-warn";
   } else if (casicValid > 0) {
-    moduleLabel = "ATGM336H";
+    moduleLabel = "CASIC (ATGM)";
     moduleDetail = "Detected via CASIC binary";
     moduleTone = "tone-good";
   } else if (ubxValid > 0) {

@@ -951,9 +951,44 @@
     return "warn";
   }
 
+  function resolveModuleVersionLabel(snap) {
+    if (snap.versionText) {
+      return snap.versionText;
+    }
+    if (!state.connected) {
+      return "--";
+    }
+    const stats = window.gpsdoGetStats?.();
+    const bin = stats?.binarySummary;
+    const hint = stats?.nmeaModuleHint;
+    if (bin?.ubxValid > 0 && bin.casicValid === 0) {
+      return "U-BLOX (UBX detected)";
+    }
+    if (bin?.casicValid > 0 && bin?.ubxValid > 0) {
+      return "Mixed (CASIC + UBX)";
+    }
+    if (
+      bin?.casicValid > 0 ||
+      hint === "CASIC (ATGM)" ||
+      hint === "ATGM336H" ||
+      hint === "ATGM332D" ||
+      hint === "ATGM338H"
+    ) {
+      const prefix = hint && hint !== "CASIC (ATGM)" ? hint : "CASIC";
+      return state.monVerUnsupported ? `${prefix} (MON-VER n/a)` : `${prefix} (listening)`;
+    }
+    if (hint) {
+      return stats.nmeaHintReason ? `${hint} (${stats.nmeaHintReason})` : hint;
+    }
+    if (stats?.nmeaValid > 0) {
+      return "Listening (NMEA only)";
+    }
+    return "Listening...";
+  }
+
   function renderSummary(snap) {
     // Version, Antenna, Uptime & Fix
-    const baseVersion = snap.versionText || (state.connected ? "ATGM336H (listening)" : "--");
+    const baseVersion = resolveModuleVersionLabel(snap);
     elements.versionValue.textContent = baseVersion;
     const fixLabel = C.formatFixQualityLabel(snap.fix, snap.navStatus);
     if (snap.fix.lat !== null && snap.fix.lon !== null) {

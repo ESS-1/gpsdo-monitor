@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GPSDO Monitor</title>
-  <meta name="description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX), terminal, and ATGM336H GNSS module configurator for GPSDO.">
+  <meta name="description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX), terminal, and CASIC (ATGM33xx / AT6558) GNSS module configurator for GPSDO.">
   <meta property="og:title" content="GPSDO Monitor">
-  <meta property="og:description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX), terminal, and ATGM336H GNSS module configurator for GPSDO.">
+  <meta property="og:description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX), terminal, and CASIC (ATGM33xx / AT6558) GNSS module configurator for GPSDO.">
   <meta property="og:type" content="website">
   <link rel="stylesheet" href="styles.css">
   <script src="protocol-stream.js" defer></script>
@@ -41,7 +41,7 @@
     <nav class="tabs" aria-label="Application views">
       <button class="tab-button active" type="button" data-tab-target="monitorTab">Monitor</button>
       <button class="tab-button" type="button" data-tab-target="terminalTab">Terminal</button>
-      <button class="tab-button" type="button" data-tab-target="atgmTab">ATGM336H</button>
+      <button class="tab-button" type="button" data-tab-target="atgmTab">CASIC (ATGM)</button>
       <button class="tab-button" type="button" data-tab-target="navigationTab">Navigation</button>
     </nav>
 
@@ -290,8 +290,8 @@
       <section class="connection-panel atgm-header-panel">
         <div class="atgm-header-main">
           <div>
-            <h2>ATGM336H / AT6558 Control</h2>
-            <div class="subtitle">CASIC binary (CFG-*) &amp; PCAS NMEA configuration over GPSDO bridge</div>
+            <h2>CASIC GNSS Control (ATGM33xx / AT6558)</h2>
+            <div class="subtitle">CASIC binary (CFG-*) &amp; PCAS NMEA configuration over serial or GPSDO bridge</div>
           </div>
           <div class="button-row wrap-row">
             <button id="atgmReadBtn" type="button" disabled>Read settings</button>
@@ -306,7 +306,7 @@
         </div>
       </section>
 
-      <section class="status-strip" aria-label="ATGM336H status summary">
+      <section class="status-strip" aria-label="CASIC GNSS status summary">
         <div class="summary-item">
           <span class="summary-label">Module / Firmware</span>
           <strong id="atgmVersionValue">--</strong>

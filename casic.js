@@ -994,15 +994,15 @@
       if (head === "PCAS06" || (head.endsWith("TXT") && fields.length >= 5)) {
         const text = fields.slice(head === "PCAS06" ? 1 : 4).join(",").trim();
         if (text.length > 0) {
-          if (/^IC=/i.test(text) || /^MOD=/i.test(text) || /^HW=/i.test(text)) {
+          if (/^(?:IC=|MOD=|HW=|HW\s+)/i.test(text)) {
             state.hwModel = text;
             updateVersionText();
-          } else if (/^SW=/i.test(text)) {
+          } else if (/^(?:SW=|FWVER=|ROM CORE\b)/i.test(text)) {
             state.swVersion = text;
             updateVersionText();
           } else if (/^ANTENNA\b/i.test(text)) {
             state.antennaStatus = text;
-          } else if (/^MO=[GBR]+$/i.test(text)) {
+          } else if (/^MO=[GBRE]+$/i.test(text)) {
             const mo = text.slice(3).toUpperCase();
             state.operatingMode = {
               raw: mo,
@@ -1011,8 +1011,8 @@
               glonass: mo.includes("R"),
               source: "$GPTXT MO"
             };
-          } else if (head === "PCAS06" || /^CASIC/i.test(text)) {
-            if (!state.swVersion && !state.hwModel) {
+          } else if (head === "PCAS06" || /^CASIC/i.test(text) || /^u-blox\b/i.test(text)) {
+            if (!state.swVersion && !state.hwModel && !state.versionText) {
               state.versionText = text;
             }
           }
