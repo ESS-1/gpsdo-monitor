@@ -191,6 +191,12 @@
     }
     if (cardKey) {
       setCardStatus(cardKey, label, tone, detail);
+      if (tone === "pass" || label === "Sent (no ACK)") {
+        window.casicProfileClearCardMarks?.(cardKey);
+        if (cardKey === "prtAdv") {
+          window.casicProfileClearCardMarks?.("prt");
+        }
+      }
     }
   }
 
@@ -727,6 +733,7 @@
           });
           updateNmeaWarning();
           nmeaSyncSource = "live NMEA";
+          window.casicProfileClearCardMarks?.("nmea");
         }
       }
 
@@ -822,6 +829,8 @@
     }
     updateNmeaWarning();
     updateBaudWarning();
+    window.casicProfileClearCardMarks?.("prt");
+    window.casicProfileClearCardMarks?.("prtAdv");
   }
 
   function applyCfgNavxToUi(navx) {
@@ -852,11 +861,14 @@
           ? String(Number(navx.staticHoldTh.toFixed(3)))
           : "0";
     }
+    window.casicProfileClearCardMarks?.("systems");
+    window.casicProfileClearCardMarks?.("navx");
   }
 
   function applyCfgRateToUi(rate) {
     state.cfgRate = rate;
     setSelectValue(elements.rateSelect, rate.intervalMs, "ms");
+    window.casicProfileClearCardMarks?.("rate");
   }
 
   function applyCfgTpToUi(tp) {
@@ -871,6 +883,7 @@
       const delayNs = Number.isFinite(tp.userDelay) ? Math.round(tp.userDelay * 1e9) : 0;
       elements.tpUserDelayNs.value = String(delayNs);
     }
+    window.casicProfileClearCardMarks?.("tp");
   }
 
   function applyCfgTmodeToUi(tmode) {
@@ -908,6 +921,7 @@
         elements.tmodeMeta.textContent = label;
       }
     }
+    window.casicProfileClearCardMarks?.("tmode");
   }
 
   function applyCfgMsgToUi(items) {
@@ -919,6 +933,10 @@
       }
     }
     updateNmeaWarning();
+    window.casicProfileClearCardMarks?.("msg");
+    if (state.nmeaMsgSyncedFromCfg) {
+      window.casicProfileClearCardMarks?.("nmea");
+    }
   }
 
   function formatConstellationNames(sysObj) {
@@ -970,9 +988,7 @@
     if (
       bin?.casicValid > 0 ||
       hint === "CASIC (ATGM)" ||
-      hint === "ATGM336H" ||
-      hint === "ATGM332D" ||
-      hint === "ATGM338H"
+      (stats?.nmeaModuleSpecific && stats.nmeaHintReason === "CASIC TXT banner")
     ) {
       const prefix = hint && hint !== "CASIC (ATGM)" ? hint : "CASIC";
       return state.monVerUnsupported ? `${prefix} (MON-VER n/a)` : `${prefix} (listening)`;
@@ -1927,7 +1943,11 @@
   });
 
   elements.openPrtAdvBtn?.addEventListener("click", () => {
-    syncPrtAdvDialogFromState();
+    if (window.casicProfileHasCardMarks?.("prtAdv")) {
+      updatePrtAdvPreview();
+    } else {
+      syncPrtAdvDialogFromState();
+    }
     if (elements.prtAdvDialog && !elements.prtAdvDialog.open) {
       elements.prtAdvDialog.showModal();
     }
@@ -2925,6 +2945,20 @@
       scheduleRender();
     }
   }, 1500);
+
+  window.atgmRefreshAfterProfileImport = function atgmRefreshAfterProfileImport(opts) {
+    if (opts?.prtBaudChanged) {
+      state.baudSelectTouched = true;
+    }
+    updateNmeaWarning();
+    updateBaudWarning();
+    updatePrtAdvPreview();
+    scheduleRender();
+  };
+
+  window.atgmSetHeaderStatus = function atgmSetHeaderStatus(label, tone, detail) {
+    setCommandStatus(label, tone, detail, "header");
+  };
 
   render();
 })();

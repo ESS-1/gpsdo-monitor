@@ -344,9 +344,19 @@
     }
   }
 
-  function pushEntry(kind, direction, text, hex) {
+  function pushEntry(kind, direction, text, hex, fullHex) {
+    const time = nowText();
+    const timeMs = Date.now();
+    window.serialLoggerFeedEntry?.({
+      timeMs,
+      time,
+      kind,
+      direction,
+      text,
+      hex: fullHex || hex || ""
+    });
     state.entries.push({
-      time: nowText(),
+      time,
       kind,
       direction,
       text,
@@ -545,7 +555,8 @@
     const direction = frame.ok ? `RX-${proto}` : `RX-${proto}-ERR`;
     const text = `${msgName} (${key}) len=${frame.length} ${summary}`;
     const hex = formatHex(frame.raw, 64);
-    pushEntry("binary", direction, text, hex);
+    const fullHex = formatHex(frame.raw);
+    pushEntry("binary", direction, text, hex, fullHex);
   }
 
   function feedReceivedText(text) {

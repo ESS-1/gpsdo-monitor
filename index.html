@@ -13,8 +13,10 @@
   <script src="casic.js" defer></script>
   <script src="app.js" defer></script>
   <script src="terminal.js" defer></script>
+  <script src="serial-logger.js" defer></script>
   <script src="satellites.js" defer></script>
   <script src="atgm336h.js" defer></script>
+  <script src="casic-profile.js" defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -242,6 +244,53 @@
           <code id="terminalPreviewText">$...*CS\r\n</code>
         </div>
       </section>
+      <section class="command-panel log-record-panel">
+        <div class="section-heading">
+          <div class="log-record-heading">
+            <h2>File recording</h2>
+            <span id="logRecordStatusBadge" class="result neutral">Idle</span>
+            <span id="logRecordStats" class="summary-subtext">No active file</span>
+          </div>
+          <div class="button-row wrap-row">
+            <label class="terminal-limit-control">
+              <span>Format</span>
+              <select id="logRecordFormat" aria-label="Log file format">
+                <option value="parsed" selected>Parsed text (.log)</option>
+                <option value="raw">Raw RX bytes (.bin)</option>
+              </select>
+            </label>
+            <button id="logRecordStartBtn" class="primary" type="button">Start recording...</button>
+            <button id="logRecordStopBtn" type="button" disabled>Stop</button>
+          </div>
+        </div>
+        <div id="logRecordFiltersRow" class="legend terminal-filters log-record-filters">
+          <span class="field-label">Include in file:</span>
+          <label class="chart-toggle">
+            <input id="logRecFilterNmea" type="checkbox" checked>
+            <span>NMEA</span>
+          </label>
+          <label class="chart-toggle">
+            <input id="logRecFilterPgdos" type="checkbox" checked>
+            <span>PGDOS</span>
+          </label>
+          <label class="chart-toggle">
+            <input id="logRecFilterBinary" type="checkbox" checked>
+            <span>Binary</span>
+          </label>
+          <label class="chart-toggle">
+            <input id="logRecFilterTx" type="checkbox" checked>
+            <span>TX</span>
+          </label>
+          <label class="chart-toggle">
+            <input id="logRecFilterHex" type="checkbox" checked>
+            <span>Full hex</span>
+          </label>
+        </div>
+        <div id="logRecordFeedback" class="action-feedback log-record-feedback" hidden>
+          <strong class="result neutral"></strong>
+          <span class="summary-subtext"></span>
+        </div>
+      </section>
       <section class="log-panel terminal-log-panel">
         <div class="section-heading">
           <h2>Serial log</h2>
@@ -298,11 +347,19 @@
             <button id="atgmSaveFlashBtn" class="primary" type="button" disabled>Save to Flash ($PCAS00)</button>
             <button id="atgmLoadFlashBtn" type="button" disabled>Load Flash (CFG-CFG)</button>
             <button id="atgmClearFlashBtn" class="danger-button" type="button" disabled>Clear Flash (CFG-CFG)</button>
+            <span class="profile-actions-sep" aria-hidden="true"></span>
+            <button id="atgmExportJsonBtn" type="button">Export JSON</button>
+            <button id="atgmImportJsonBtn" type="button">Import JSON</button>
+            <input id="atgmImportJsonFile" type="file" accept=".json,application/json" hidden>
           </div>
         </div>
         <div class="action-feedback header-feedback" data-card-status="header" hidden>
           <strong class="result neutral"></strong>
           <span class="summary-subtext"></span>
+        </div>
+        <div id="atgmProfileBanner" class="profile-import-banner" hidden>
+          <span id="atgmProfileBannerText"></span>
+          <button id="atgmClearProfileMarksBtn" class="small-button" type="button">Clear marks</button>
         </div>
       </section>
 

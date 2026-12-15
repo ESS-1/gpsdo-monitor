@@ -16,11 +16,12 @@ It can also be used directly with any standalone **ATGM336H** or **AT6558** GNSS
 ## Features
 
 - **Monitor:** Live GPSDO `$PGDOS` status, frequency error (`PPB`) history chart, PWM/lock metrics, NMEA validity counters, and recent frame log.
-- **Terminal:** Mixed NMEA, `$PGDOS`, TX, and binary (`CASIC` / `UBX`) packet log with protocol decoders, hex view, filters, and quick command presets.
-- **ATGM336H / AT6558 Control:**
+- **Terminal:** Mixed NMEA, `$PGDOS`, TX, and binary (`CASIC` / `UBX`) packet log with protocol decoders, hex view, filters, quick command presets, and full-session streaming file recording (`Parsed text .log` or `Raw RX .bin`).
+- **CASIC (ATGM) Control (`ATGM33xx / AT6558`):**
   - TCXO clock, frequency drift, and 1PPS diagnostics (`MON-VER`, `NAV-TIMEUTC`, `TIM-TP`)
   - GNSS constellations (`CFG-GNSS`), fix/output rate (`CFG-RATE`), NMEA sentence filter
   - Binary message control (`CFG-MSG`), navigation engine (`CFG-NAVX`), 1PPS time pulse (`CFG-TP`), timing/survey-in mode (`CFG-TMODE`), Flash/BBR save (`CFG-CFG`), and receiver reset (`CFG-RST`)
+  - JSON configuration profile export & import onto UI with pending-change highlighting
 - **Navigation:** Live coordinates, speed/heading, DOP values, world position map, SVG sky plot, and per-constellation satellite SNR/status table.
 - **100% Offline & Client-Side:** No external CDNs, fonts, API calls, or backend required. All serial data stays locally in the browser.
 

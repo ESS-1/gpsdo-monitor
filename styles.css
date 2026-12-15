@@ -1432,3 +1432,103 @@ button.meta-link-btn:hover:not(:disabled) {
     animation: none !important;
   }
 }
+
+.profile-actions-sep {
+  display: inline-block;
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 2px;
+}
+
+.profile-import-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid #e9c97a;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: #7c510d;
+  font-size: 13px;
+}
+
+.profile-import-banner[hidden] {
+  display: none;
+}
+
+.field.profile-changed > span {
+  color: #92400e;
+}
+
+.field.profile-changed > input,
+.field.profile-changed > select {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.constellation-row.profile-changed,
+.msg-item.profile-changed,
+.nmea-toggle-item.profile-changed {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.chart-toggle.profile-changed {
+  color: #92400e;
+  background: #fffbeb;
+  outline: 1px solid #d97706;
+  border-radius: 5px;
+  padding: 3px 6px;
+  margin: -3px -6px;
+}
+
+.log-record-panel {
+  margin-bottom: 14px;
+}
+
+.log-record-panel .section-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 0;
+}
+
+.log-record-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.log-record-heading .result {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+.log-record-heading .summary-subtext {
+  margin-top: 0;
+}
+
+#logRecordFormat {
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.log-record-filters {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.log-record-filters .field-label {
+  font-size: 12px;
+}
+
+.log-record-feedback {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}

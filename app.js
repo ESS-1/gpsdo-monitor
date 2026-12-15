@@ -124,6 +124,7 @@ function makeStats() {
     lastCasicClassId: "",
     lastUbxClassId: "",
     nmeaModuleHint: null,
+    nmeaModuleSpecific: false,
     nmeaHintReason: ""
   };
 }
@@ -237,29 +238,57 @@ function parsePgdosFrame(payload, frame) {
   };
 }
 
+function setGenericModuleHint(hint, reason) {
+  if (state.stats.nmeaModuleSpecific) {
+    return;
+  }
+  state.stats.nmeaModuleHint = hint;
+  state.stats.nmeaHintReason = reason;
+}
+
 function detectNmeaModuleHint(payload) {
   if (payload.startsWith("PCAS")) {
-    state.stats.nmeaModuleHint = "CASIC (ATGM)";
-    state.stats.nmeaHintReason = "PCAS NMEA frame";
+    setGenericModuleHint("CASIC (ATGM)", "PCAS NMEA frame");
     return;
   }
   if (payload.startsWith("PMTK")) {
-    state.stats.nmeaModuleHint = "MTK / Quectel";
-    state.stats.nmeaHintReason = "PMTK NMEA frame";
+    setGenericModuleHint("MTK / Quectel", "PMTK NMEA frame");
+    return;
+  }
+  if (payload.startsWith("PUBX")) {
+    setGenericModuleHint("U-BLOX", "PUBX NMEA frame");
     return;
   }
   if (/^G[PNLBA]TXT,/.test(payload)) {
+    const fields = payload.split(",");
+    const txtBody = fields.slice(4).join(",").trim();
     const upper = payload.toUpperCase();
-    if (upper.includes("ATGM336H")) {
-      state.stats.nmeaModuleHint = "ATGM336H";
+
+    const icMatch = txtBody.match(/\bIC=([A-Za-z0-9._-]+)/i);
+    if (icMatch) {
+      state.stats.nmeaModuleHint = icMatch[1].toUpperCase();
+      state.stats.nmeaModuleSpecific = true;
       state.stats.nmeaHintReason = "CASIC TXT banner";
-    } else if (upper.includes("ATGM332D")) {
-      state.stats.nmeaModuleHint = "ATGM332D";
+      return;
+    }
+
+    const modMatch = txtBody.match(/\bMOD=([A-Za-z0-9._-]+)/i);
+    if (modMatch) {
+      state.stats.nmeaModuleHint = modMatch[1].toUpperCase();
+      state.stats.nmeaModuleSpecific = true;
+      state.stats.nmeaHintReason = "TXT MOD banner";
+      return;
+    }
+
+    const chipMatch = txtBody.match(/\b(ATGM3[0-9A-Z-]*|AT6558[A-Z0-9-]*)\b/i);
+    if (chipMatch) {
+      state.stats.nmeaModuleHint = chipMatch[1].toUpperCase();
+      state.stats.nmeaModuleSpecific = true;
       state.stats.nmeaHintReason = "CASIC TXT banner";
-    } else if (upper.includes("ATGM338H")) {
-      state.stats.nmeaModuleHint = "ATGM338H";
-      state.stats.nmeaHintReason = "CASIC TXT banner";
-    } else if (
+      return;
+    }
+
+    if (
       upper.includes("ATGM") ||
       upper.includes("AT6558") ||
       upper.includes("MA=CASIC") ||
@@ -270,19 +299,16 @@ function detectNmeaModuleHint(payload) {
       upper.includes("ANTENNA OPEN") ||
       upper.includes("ANTENNA SHORT")
     ) {
-      state.stats.nmeaModuleHint = "CASIC (ATGM)";
-      state.stats.nmeaHintReason = "CASIC TXT banner";
+      setGenericModuleHint("CASIC (ATGM)", "CASIC TXT banner");
     } else if (
       upper.includes("U-BLOX") ||
       upper.includes("UBLOX") ||
-      upper.includes("MOD=") ||
       upper.includes("HW UBX") ||
       upper.includes("FWVER=") ||
       upper.includes("ROM CORE") ||
       upper.includes("ANTSUPERV=")
     ) {
-      state.stats.nmeaModuleHint = "U-BLOX";
-      state.stats.nmeaHintReason = "u-blox TXT banner";
+      setGenericModuleHint("U-BLOX", "u-blox TXT banner");
     }
   }
 }
@@ -379,6 +405,7 @@ const streamParser = window.GpsdoStream.createStreamParser({
 
 function feedBytes(bytes, finalChunk) {
   if (bytes && bytes.length > 0) {
+    window.serialLoggerFeedRawBytes?.(bytes);
     streamParser.push(bytes);
   }
   if (finalChunk) {
@@ -492,7 +519,16 @@ function setInputStatus(text, portInfoText) {
 }
 
 function resolveBinarySummary() {
-  const { casicValid, casicInvalid, ubxValid, ubxInvalid, nmeaValid, nmeaModuleHint, nmeaHintReason } = state.stats;
+  const {
+    casicValid,
+    casicInvalid,
+    ubxValid,
+    ubxInvalid,
+    nmeaValid,
+    nmeaModuleHint,
+    nmeaModuleSpecific,
+    nmeaHintReason
+  } = state.stats;
   const binaryValid = casicValid + ubxValid;
   const binaryInvalid = casicInvalid + ubxInvalid;
 
@@ -527,12 +563,22 @@ function resolveBinarySummary() {
     moduleDetail = "Both CASIC & UBX frames seen";
     moduleTone = "tone-warn";
   } else if (casicValid > 0) {
-    moduleLabel = "CASIC (ATGM)";
-    moduleDetail = "Detected via CASIC binary";
+    if (nmeaModuleSpecific && nmeaModuleHint) {
+      moduleLabel = nmeaModuleHint;
+      moduleDetail = `Detected via ${nmeaHintReason} + CASIC`;
+    } else {
+      moduleLabel = "CASIC (ATGM)";
+      moduleDetail = "Detected via CASIC binary";
+    }
     moduleTone = "tone-good";
   } else if (ubxValid > 0) {
-    moduleLabel = "U-BLOX";
-    moduleDetail = "Detected via UBX binary";
+    if (nmeaModuleSpecific && nmeaModuleHint) {
+      moduleLabel = nmeaModuleHint;
+      moduleDetail = `Detected via ${nmeaHintReason} + UBX`;
+    } else {
+      moduleLabel = "U-BLOX";
+      moduleDetail = "Detected via UBX binary";
+    }
     moduleTone = "tone-good";
   } else if (nmeaModuleHint !== null) {
     moduleLabel = nmeaModuleHint;
