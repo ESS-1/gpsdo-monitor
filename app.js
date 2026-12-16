@@ -51,6 +51,7 @@ function activateTab(tabId, persist) {
     window.terminalFlushLog?.();
   }
   window.onGpsdoTabChange?.(tabId);
+  window.onAllystarTabChange?.(tabId);
   window.satellitesOnTabChange?.(tabId);
   return true;
 }
@@ -121,8 +122,12 @@ function makeStats() {
     casicInvalid: 0,
     ubxValid: 0,
     ubxInvalid: 0,
+    asbinValid: 0,
+    asbinInvalid: 0,
     lastCasicClassId: "",
     lastUbxClassId: "",
+    lastAsbinClassId: "",
+    asbinModelHint: null,
     nmeaModuleHint: null,
     nmeaModuleSpecific: false,
     nmeaHintReason: ""
@@ -135,8 +140,9 @@ function resetData() {
   state.recent = [];
   state.stats = makeStats();
   streamParser.reset();
-  window.CasicProtocol?.sharedTracker?.reset();
+  window.GnssTracker?.sharedTracker?.reset();
   window.onGpsdoDataReset?.(true);
+  window.onAllystarDataReset?.(true);
   window.satellitesOnDataReset?.();
 }
 
@@ -288,6 +294,14 @@ function detectNmeaModuleHint(payload) {
       return;
     }
 
+    const asChipMatch = txtBody.match(/\b(TAU[0-9A-Z-]*|HD[0-9]{4}[A-Z0-9-]*)\b/i);
+    if (asChipMatch) {
+      state.stats.nmeaModuleHint = asChipMatch[1].toUpperCase();
+      state.stats.nmeaModuleSpecific = true;
+      state.stats.nmeaHintReason = "Allystar TXT banner";
+      return;
+    }
+
     if (
       upper.includes("ATGM") ||
       upper.includes("AT6558") ||
@@ -300,6 +314,12 @@ function detectNmeaModuleHint(payload) {
       upper.includes("ANTENNA SHORT")
     ) {
       setGenericModuleHint("CASIC (ATGM)", "CASIC TXT banner");
+    } else if (
+      upper.includes("ALLYSTAR") ||
+      upper.includes("CYNOSURE") ||
+      upper.includes("MA=ALLYSTAR")
+    ) {
+      setGenericModuleHint("Allystar", "Allystar TXT banner");
     } else if (
       upper.includes("U-BLOX") ||
       upper.includes("UBLOX") ||
@@ -342,8 +362,9 @@ function handleLine(line) {
 
   state.stats.nmeaValid += 1;
   detectNmeaModuleHint(nmea.payload);
-  window.CasicProtocol?.sharedTracker?.feedNmeaPayload(nmea.payload);
+  window.GnssTracker?.sharedTracker?.feedNmeaPayload(nmea.payload);
   window.onGpsdoNmeaFrame?.(nmea.payload, nmea.frame, true);
+  window.onAllystarNmeaFrame?.(nmea.payload, nmea.frame, true);
   window.satellitesScheduleRender?.();
 
   if (!nmea.payload.startsWith("PGDOS,")) {
@@ -386,14 +407,33 @@ function handleBinaryFrame(frame) {
     } else {
       state.stats.ubxInvalid += 1;
     }
+  } else if (frame.protocol === "ASBIN") {
+    if (frame.ok) {
+      state.stats.asbinValid += 1;
+      state.stats.lastAsbinClassId = `${hexByte(frame.cls)}:${hexByte(frame.id)}`;
+    } else {
+      state.stats.asbinInvalid += 1;
+    }
   }
 
   window.terminalReceiveBinary?.(frame);
-  const decoded = frame.protocol === "CASIC" ? window.CasicProtocol?.decodeBinaryFrame(frame) : null;
-  if (decoded) {
-    window.CasicProtocol?.sharedTracker?.feedBinaryDecoded(decoded);
+  let decoded = null;
+  if (frame.protocol === "CASIC") {
+    decoded = window.CasicProtocol?.decodeBinaryFrame(frame) || null;
+  } else if (frame.protocol === "ASBIN") {
+    decoded = window.AllystarProtocol?.decodeBinaryFrame(frame) || null;
+    if (decoded?.type === "MON-VER" && decoded.data?.hwVersion) {
+      state.stats.asbinModelHint = decoded.data.hwVersion;
+    }
   }
-  window.onGpsdoBinaryFrame?.(frame, decoded);
+  if (decoded) {
+    window.GnssTracker?.sharedTracker?.feedBinaryDecoded(decoded);
+  }
+  if (frame.protocol === "ASBIN") {
+    window.onAllystarBinaryFrame?.(frame, decoded);
+  } else {
+    window.onGpsdoBinaryFrame?.(frame, decoded);
+  }
   window.satellitesScheduleRender?.();
   scheduleRender();
 }
@@ -524,29 +564,33 @@ function resolveBinarySummary() {
     casicInvalid,
     ubxValid,
     ubxInvalid,
+    asbinValid,
+    asbinInvalid,
     nmeaValid,
+    asbinModelHint,
     nmeaModuleHint,
     nmeaModuleSpecific,
     nmeaHintReason
   } = state.stats;
-  const binaryValid = casicValid + ubxValid;
-  const binaryInvalid = casicInvalid + ubxInvalid;
+  const binaryValid = casicValid + ubxValid + asbinValid;
+  const binaryInvalid = casicInvalid + ubxInvalid + asbinInvalid;
+
+  const activeProtos = [];
+  if (casicValid > 0) activeProtos.push({ name: "CASIC", sync: "0xBA 0xCE", last: state.stats.lastCasicClassId });
+  if (ubxValid > 0) activeProtos.push({ name: "UBX", sync: "0xB5 0x62", last: state.stats.lastUbxClassId });
+  if (asbinValid > 0) activeProtos.push({ name: "ASBIN", sync: "0xF1 0xD9", last: state.stats.lastAsbinClassId });
 
   let protocolLabel = "None";
   let protocolDetail = "Waiting for binary frames";
   let protocolTone = "";
 
-  if (casicValid > 0 && ubxValid > 0) {
-    protocolLabel = "CASIC + UBX";
-    protocolDetail = `Last: 0x${state.stats.lastCasicClassId} / 0x${state.stats.lastUbxClassId}`;
+  if (activeProtos.length > 1) {
+    protocolLabel = activeProtos.map((p) => p.name).join(" + ");
+    protocolDetail = `Last: ${activeProtos.map((p) => p.last || "--").join(" / ")}`;
     protocolTone = "tone-warn";
-  } else if (casicValid > 0) {
-    protocolLabel = "CASIC";
-    protocolDetail = `0xBA 0xCE · last ${state.stats.lastCasicClassId}`;
-    protocolTone = "tone-good";
-  } else if (ubxValid > 0) {
-    protocolLabel = "UBX";
-    protocolDetail = `0xB5 0x62 · last ${state.stats.lastUbxClassId}`;
+  } else if (activeProtos.length === 1) {
+    protocolLabel = activeProtos[0].name;
+    protocolDetail = `${activeProtos[0].sync} · last ${activeProtos[0].last}`;
     protocolTone = "tone-good";
   } else if (binaryInvalid > 0) {
     protocolLabel = "Unverified";
@@ -558,9 +602,9 @@ function resolveBinarySummary() {
   let moduleDetail = state.serialActive ? "Listening on port..." : "No stream data";
   let moduleTone = "";
 
-  if (casicValid > 0 && ubxValid > 0) {
+  if (activeProtos.length > 1) {
     moduleLabel = "Mixed";
-    moduleDetail = "Both CASIC & UBX frames seen";
+    moduleDetail = `Frames seen: ${activeProtos.map((p) => p.name).join(" & ")}`;
     moduleTone = "tone-warn";
   } else if (casicValid > 0) {
     if (nmeaModuleSpecific && nmeaModuleHint) {
@@ -569,6 +613,18 @@ function resolveBinarySummary() {
     } else {
       moduleLabel = "CASIC (ATGM)";
       moduleDetail = "Detected via CASIC binary";
+    }
+    moduleTone = "tone-good";
+  } else if (asbinValid > 0) {
+    if (asbinModelHint) {
+      moduleLabel = asbinModelHint;
+      moduleDetail = "Detected via ASBIN MON-VER";
+    } else if (nmeaModuleSpecific && nmeaModuleHint) {
+      moduleLabel = nmeaModuleHint;
+      moduleDetail = `Detected via ${nmeaHintReason} + ASBIN`;
+    } else {
+      moduleLabel = "Allystar";
+      moduleDetail = "Detected via ASBIN binary";
     }
     moduleTone = "tone-good";
   } else if (ubxValid > 0) {
@@ -596,6 +652,8 @@ function resolveBinarySummary() {
     casicInvalid,
     ubxValid,
     ubxInvalid,
+    asbinValid,
+    asbinInvalid,
     protocolLabel,
     protocolDetail,
     protocolTone,
@@ -608,11 +666,11 @@ function resolveBinarySummary() {
 function renderBinarySummary() {
   const info = resolveBinarySummary();
   elements.binaryValidCount.textContent = String(info.binaryValid);
-  elements.binaryValidDetail.textContent = `CASIC: ${info.casicValid} · UBX: ${info.ubxValid}`;
+  elements.binaryValidDetail.textContent = `CASIC: ${info.casicValid} · UBX: ${info.ubxValid} · ASBIN: ${info.asbinValid}`;
 
   elements.binaryInvalidCount.textContent = String(info.binaryInvalid);
   elements.binaryInvalidCount.className = info.binaryInvalid > 0 ? "tone-bad" : "";
-  elements.binaryInvalidDetail.textContent = `CASIC: ${info.casicInvalid} · UBX: ${info.ubxInvalid}`;
+  elements.binaryInvalidDetail.textContent = `CASIC: ${info.casicInvalid} · UBX: ${info.ubxInvalid} · ASBIN: ${info.asbinInvalid}`;
 
   elements.binaryProtocolValue.textContent = info.protocolLabel;
   elements.binaryProtocolValue.className = info.protocolTone;
@@ -965,6 +1023,7 @@ async function connectSerial() {
     setInputStatus("Web Serial unavailable", "");
     window.terminalSetConnectionStatus?.(false, "Web Serial unavailable", "");
     window.onGpsdoConnectionChange?.(false, "Web Serial unavailable");
+    window.onAllystarConnectionChange?.(false, "Web Serial unavailable");
     return;
   }
   if (state.serialActive || state.serialConnecting) {
@@ -994,6 +1053,7 @@ async function connectSerial() {
     setInputStatus(connLabel, portInfoText);
     window.terminalSetConnectionStatus?.(true, connLabel, portInfoText);
     window.onGpsdoConnectionChange?.(true, fullConnLabel);
+    window.onAllystarConnectionChange?.(true, fullConnLabel);
     window.satellitesOnConnectionChange?.(true);
     render();
     readSerialLoop();
@@ -1007,6 +1067,7 @@ async function connectSerial() {
     setInputStatus(error.name === "NotFoundError" ? "Serial not selected" : "Serial error", "");
     window.terminalSetConnectionStatus?.(false, "Disconnected", "");
     window.onGpsdoConnectionChange?.(false, "Disconnected");
+    window.onAllystarConnectionChange?.(false, "Disconnected");
     window.satellitesOnConnectionChange?.(false);
   }
 }
@@ -1028,6 +1089,7 @@ async function readSerialLoop() {
       setInputStatus("Serial read error", "");
       window.terminalSetConnectionStatus?.(false, "Read error", "");
       window.onGpsdoConnectionChange?.(false, "Read error");
+      window.onAllystarConnectionChange?.(false, "Read error");
       window.satellitesOnConnectionChange?.(false);
     }
   } finally {
@@ -1082,6 +1144,7 @@ async function closeSerial() {
   }
   window.terminalSetConnectionStatus?.(false, "Disconnected", "");
   window.onGpsdoConnectionChange?.(false, "Disconnected");
+  window.onAllystarConnectionChange?.(false, "Disconnected");
   window.satellitesOnConnectionChange?.(false);
   render();
 }

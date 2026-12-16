@@ -9,11 +9,14 @@
     GPS: { prefix: "G", color: "#0f766e", shape: "circle" },
     BDS: { prefix: "B", color: "#2563eb", shape: "diamond" },
     GLONASS: { prefix: "R", color: "#c26a0c", shape: "triangle" },
-    GALILEO: { prefix: "E", color: "#7c3aed", shape: "square" }
+    GALILEO: { prefix: "E", color: "#7c3aed", shape: "square" },
+    QZSS: { prefix: "J", color: "#db2777", shape: "circle" },
+    SBAS: { prefix: "S", color: "#64748b", shape: "diamond" },
+    OTHER: { prefix: "?", color: "#94a3b8", shape: "circle" }
   };
 
-  const C = window.CasicProtocol;
-  const tracker = C.sharedTracker || C.createGnssTracker();
+  const G = window.GnssTracker;
+  const tracker = G.sharedTracker || G.createGnssTracker();
 
   const elements = {
     satSummary: document.getElementById("satSummary"),
@@ -47,6 +50,7 @@
     lastSatellites: [],
     lastFiltered: [],
     lastRenderHadFreshData: false,
+    emptySatHint: "Waiting for NMEA GSV or binary satellite frames",
     skyMarkersGroup: null,
     worldMapOverlayGroup: null,
     renderTimer: null
@@ -97,9 +101,21 @@
     return `${sign}${rounded.toFixed(2)}`;
   }
 
+  function isValidCalendarUtc(u) {
+    return Boolean(
+      u &&
+      Number.isFinite(u.year) && u.year >= 1980 && u.year <= 2199 &&
+      Number.isFinite(u.month) && u.month >= 1 && u.month <= 12 &&
+      Number.isFinite(u.day) && u.day >= 1 && u.day <= 31 &&
+      Number.isFinite(u.hour) && u.hour >= 0 && u.hour <= 23 &&
+      Number.isFinite(u.min) && u.min >= 0 && u.min <= 59 &&
+      Number.isFinite(u.sec) && u.sec >= 0 && u.sec <= 60
+    );
+  }
+
   function formatUtcSummary(fix, timeUtc) {
     const pad2 = (n) => String(n).padStart(2, "0");
-    if (timeUtc && timeUtc.hasData && (timeUtc.active || !fix.utcTime)) {
+    if (timeUtc && timeUtc.hasData && isValidCalendarUtc(timeUtc) && (timeUtc.active || !fix.utcTime)) {
       const datePart = `${timeUtc.year}-${pad2(timeUtc.month)}-${pad2(timeUtc.day)}`;
       const timePart = `${pad2(timeUtc.hour)}:${pad2(timeUtc.min)}:${pad2(timeUtc.sec)}`;
       return `${datePart} ${timePart} UTC`;
@@ -118,7 +134,7 @@
   }
 
   function formatFixQualityLabel(fix, navStatus) {
-    return C.formatFixQualityLabel(fix, navStatus);
+    return G.formatFixQualityLabel(fix, navStatus);
   }
 
   function renderNavTelemetry(snap) {
@@ -284,7 +300,7 @@
     if (fix.source) dopParts.push(`Src: ${fix.source}`);
     elements.posDopDetail.textContent = dopParts.length > 0 ? dopParts.join(" · ") : "PDOP / HDOP & 1σ uncertainty";
 
-    const validFix = C.hasValidFix(fix, snap.navStatus);
+    const validFix = G.hasValidFix(fix, snap.navStatus);
     if (!state.connected) {
       elements.navStreamState.textContent = "Idle";
       elements.navStreamState.className = "result neutral";
@@ -371,7 +387,7 @@
     const lon = fix.lon === 180 ? 180 : ((((fix.lon + 180) % 360) + 360) % 360) - 180;
     const mx = lon + 180;
     const my = 90 - lat;
-    const validFix = C.hasValidFix(fix, navStatus);
+    const validFix = G.hasValidFix(fix, navStatus);
     const isLiveFix = Boolean(state.connected && fix.active && validFix);
     const pinColor = isLiveFix ? "#10b981" : "#f59e0b";
 
@@ -598,7 +614,7 @@
       elements.inspectInfo.textContent = formatSatInspection(sat);
       elements.inspectInfo.classList.add("active");
     } else if (state.lastSatellites.length === 0) {
-      elements.inspectInfo.textContent = "Waiting for NMEA GSV or binary satellite frames";
+      elements.inspectInfo.textContent = state.emptySatHint;
       elements.inspectInfo.classList.remove("active");
     } else if (state.lastFiltered.length === 0) {
       elements.inspectInfo.textContent = `No ${state.satFilter} satellites in view`;
@@ -803,7 +819,7 @@
       td.colSpan = 9;
       td.className = "empty-cell";
       td.textContent = allSats.length === 0
-        ? "Waiting for NMEA GSV or binary satellite frames"
+        ? state.emptySatHint
         : `No ${state.satFilter} satellites in view`;
       tr.appendChild(td);
       elements.satBody.appendChild(tr);
@@ -908,7 +924,7 @@
     if (allSats.length === 0) {
       return base;
     }
-    const counts = { GPS: [0, 0], BDS: [0, 0], GLONASS: [0, 0], GALILEO: [0, 0] };
+    const counts = { GPS: [0, 0], BDS: [0, 0], GLONASS: [0, 0], GALILEO: [0, 0], QZSS: [0, 0], SBAS: [0, 0], OTHER: [0, 0] };
     for (const sat of allSats) {
       if (counts[sat.system]) {
         counts[sat.system][0] += 1;
@@ -950,6 +966,13 @@
 
     const allSats = snap.satellites;
     state.lastSatellites = allSats;
+    if (allSats.length === 0 && snap.fix?.pvActive && typeof snap.fix.source === "string" && snap.fix.source.startsWith("ASBIN") && !snap.navSvinfoActive && !snap.fix.nmeaActive) {
+      state.emptySatHint = "ASBIN PVT active without NAV-SVINFO (01:30) — enable 01:30 in Allystar -> CFG-MSG (or NMEA GSV)";
+    } else if (allSats.length === 0 && snap.navSvinfoActive) {
+      state.emptySatHint = "NAV-SVINFO (01:30) received with 0 visible satellites";
+    } else {
+      state.emptySatHint = "Waiting for NMEA GSV or binary satellite frames";
+    }
     elements.satSummary.textContent = formatSatSummary(allSats);
 
     const filtered =

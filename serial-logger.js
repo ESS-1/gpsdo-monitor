@@ -203,6 +203,7 @@
         entry.direction &&
           (entry.direction.includes("CASIC") ||
             entry.direction.includes("UBX") ||
+            entry.direction.includes("ASBIN") ||
             entry.direction.includes("BIN"))
       );
     if (isBinary) {

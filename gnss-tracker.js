@@ -1,0 +1,1080 @@
+(function (global) {
+  "use strict";
+
+  const OBSERVE_WINDOW_MS = 4500;
+
+  const NAV_SYSTEM_MASK = {
+    GPS: 0x01,
+    BDS: 0x02,
+    GLONASS: 0x04
+  };
+
+  const ALL_SAT_SYSTEMS = ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS", "SBAS", "OTHER"];
+  const PRIMARY_SAT_SYSTEMS = ["GPS", "BDS", "GLONASS", "GALILEO"];
+
+  function mapTalkerToSystem(talker, prn) {
+    if (talker === "GP") return "GPS";
+    if (talker === "BD" || talker === "GB") return "BDS";
+    if (talker === "GL") return "GLONASS";
+    if (talker === "GA") return "GALILEO";
+    if (talker === "GQ") return "QZSS";
+    if (talker === "GN" && typeof prn === "number") {
+      if (prn >= 1 && prn <= 32) return "GPS";
+      if (prn >= 65 && prn <= 96) return "GLONASS";
+      if (prn >= 193 && prn <= 200) return "QZSS";
+      if (prn >= 201 && prn <= 263) return "BDS";
+      if (prn >= 301 && prn <= 336) return "GALILEO";
+    }
+    return null;
+  }
+
+  function nmeaCoordToDecimal(coord, hemi) {
+    if (!coord || coord.length < 4) return null;
+    const dot = coord.indexOf(".");
+    if (dot < 2) return null;
+    const degDigits = dot - 2;
+    const deg = parseInt(coord.slice(0, degDigits), 10);
+    const min = parseFloat(coord.slice(degDigits));
+    if (!Number.isFinite(deg) || !Number.isFinite(min)) return null;
+    let dec = deg + min / 60;
+    if (hemi === "S" || hemi === "W") dec *= -1;
+    return dec;
+  }
+
+  function makeEmptyFixState() {
+    return {
+      lat: null,
+      lon: null,
+      alt: null,
+      height: null,
+      sepGeoid: null,
+      hdop: null,
+      vdop: null,
+      pDop: null,
+      hAcc: null,
+      vAcc: null,
+      velN: null,
+      velE: null,
+      velU: null,
+      speed2D: null,
+      speed3D: null,
+      heading: null,
+      sAcc: null,
+      cAcc: null,
+      fixQuality: null,
+      gsaFixType: null,
+      posValid: null,
+      velValid: null,
+      satsUsed: null,
+      numSVGPS: null,
+      numSVBDS: null,
+      numSVGLN: null,
+      numSVGAL: null,
+      utcTime: null,
+      utcDate: null,
+      utcFullDate: null,
+      dgpsAge: null,
+      dgpsStation: null,
+      magVar: null,
+      magVarDir: null,
+      gstRms: null,
+      gstSmjr: null,
+      gstSmnr: null,
+      gstOrient: null,
+      stdLat: null,
+      stdLon: null,
+      stdAlt: null,
+      gstUpdatedAt: 0,
+      updatedAt: 0
+    };
+  }
+
+  function createGnssTracker() {
+    const state = {
+      observedSystemsAt: { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0 },
+      observedNmeaAt: {},
+      gsaUsedAt: { GPS: new Map(), BDS: new Map(), GLONASS: new Map(), GALILEO: new Map(), QZSS: new Map(), SBAS: new Map() },
+      gsaEpochAt: { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0 },
+      gsvBuilders: {},
+      nmeaSatellites: { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] },
+      nmeaSatUpdatedAt: { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0, OTHER: 0 },
+      binSatellites: { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] },
+      binSatUpdatedAt: { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0, OTHER: 0 },
+      lastBinSvinfoAt: 0,
+      hwModel: "",
+      swVersion: "",
+      antennaStatus: "",
+      operatingMode: null,
+      versionText: "",
+      txtLines: [],
+      runTimeMs: null,
+      runTimeUpdatedAt: 0,
+      navStatus: null,
+      navStatusUpdatedAt: 0,
+      timeUtc: null,
+      timeUtcUpdatedAt: 0,
+      navTime: null,
+      navTimeUpdatedAt: 0,
+      clock: null,
+      clockUpdatedAt: 0,
+      timTp: null,
+      timTpUpdatedAt: 0,
+      navSvin: null,
+      navSvinUpdatedAt: 0,
+      nmeaFix: makeEmptyFixState(),
+      binPv: makeEmptyFixState(),
+      binPvUpdatedAt: 0,
+      binPvSource: "",
+      binSvCounts: null,
+      binSvCountsUpdatedAt: 0,
+      binSol: null,
+      binSolUpdatedAt: 0,
+      binSolSource: "",
+      dop: null,
+      dopUpdatedAt: 0
+    };
+
+    function markSystem(sys, now) {
+      if (sys && Object.prototype.hasOwnProperty.call(state.observedSystemsAt, sys)) {
+        state.observedSystemsAt[sys] = now;
+      }
+    }
+
+    function updateVersionText() {
+      const parts = [state.hwModel, state.swVersion].filter(Boolean);
+      if (parts.length > 0) {
+        state.versionText = parts.join(" · ");
+      }
+    }
+
+    function recordGsaPrns(sys, prns, now) {
+      if (!sys || !state.gsaUsedAt[sys]) return;
+      if (now - (state.gsaEpochAt[sys] || 0) > 150) {
+        state.gsaUsedAt[sys].clear();
+      }
+      state.gsaEpochAt[sys] = now;
+      for (const prn of prns) {
+        state.gsaUsedAt[sys].set(prn, now);
+      }
+    }
+
+    function feedNmeaPayload(payload) {
+      const now = Date.now();
+      const fields = payload.split(",");
+      const head = fields[0] || "";
+
+      if (head === "PCAS06" || (head.endsWith("TXT") && fields.length >= 5)) {
+        const text = fields.slice(head === "PCAS06" ? 1 : 4).join(",").trim();
+        if (text.length > 0) {
+          if (/^(?:IC=|MOD=|HW=|HW\s+)/i.test(text)) {
+            state.hwModel = text;
+            updateVersionText();
+          } else if (/^(?:SW=|FWVER=|ROM CORE\b)/i.test(text)) {
+            state.swVersion = text;
+            updateVersionText();
+          } else if (/^ANTENNA\b/i.test(text)) {
+            state.antennaStatus = text;
+          } else if (/^MO=[GBRE]+$/i.test(text)) {
+            const mo = text.slice(3).toUpperCase();
+            state.operatingMode = {
+              raw: mo,
+              gps: mo.includes("G"),
+              bds: mo.includes("B"),
+              glonass: mo.includes("R"),
+              source: "$GPTXT MO"
+            };
+          } else if (head === "PCAS06" || /^(?:CASIC|u-blox|ALLYSTAR|CYNOSURE|TAU\d|HD\d)/i.test(text)) {
+            if (!state.swVersion && !state.hwModel && !state.versionText) {
+              state.versionText = text;
+            }
+          }
+          state.txtLines.unshift({ time: new Date(now).toLocaleTimeString(), text });
+          if (state.txtLines.length > 10) {
+            state.txtLines.pop();
+          }
+        }
+      }
+
+      if (head.length < 5) {
+        return;
+      }
+
+      const talker = head.slice(0, 2);
+      const sentence = head.slice(2);
+      state.observedNmeaAt[sentence] = now;
+
+      if (talker === "GP") markSystem("GPS", now);
+      if (talker === "BD" || talker === "GB") markSystem("BDS", now);
+      if (talker === "GL") markSystem("GLONASS", now);
+      if (talker === "GA") markSystem("GALILEO", now);
+      if (talker === "GQ") markSystem("QZSS", now);
+
+      if (sentence === "GSA") {
+        // NMEA 4.10 systemId may appear in field 18: 1=GPS, 2=GLONASS, 3=Galileo, 4/5=BDS
+        let sys = mapTalkerToSystem(talker);
+        if (!sys && fields.length >= 19) {
+          const sysId = parseInt(fields[18], 10);
+          if (sysId === 1) sys = "GPS";
+          else if (sysId === 2) sys = "GLONASS";
+          else if (sysId === 3) sys = "GALILEO";
+          else if (sysId === 4 || sysId === 5) sys = "BDS";
+          else if (sysId === 6) sys = "QZSS";
+        }
+        const prns = [];
+        for (let i = 3; i <= 14 && i < fields.length; i += 1) {
+          const prn = parseInt(fields[i], 10);
+          if (Number.isFinite(prn) && prn > 0) {
+            prns.push(prn);
+          }
+        }
+        if (sys) {
+          markSystem(sys, now);
+          recordGsaPrns(sys, prns, now);
+        } else {
+          const buckets = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [] };
+          for (const prn of prns) {
+            const guessed = mapTalkerToSystem("GN", prn);
+            if (guessed && buckets[guessed]) {
+              buckets[guessed].push(prn);
+            }
+          }
+          for (const key of ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS"]) {
+            if (buckets[key].length > 0) {
+              markSystem(key, now);
+              recordGsaPrns(key, buckets[key], now);
+            }
+          }
+        }
+        if (fields[2]) {
+          const fixType = parseInt(fields[2], 10);
+          if (fixType >= 1 && fixType <= 3) {
+            state.nmeaFix.gsaFixType = fixType;
+          }
+        }
+        if (fields[15]) {
+          const pdop = parseFloat(fields[15]);
+          if (Number.isFinite(pdop)) {
+            state.nmeaFix.pDop = pdop;
+          }
+        }
+        if (fields[16]) {
+          const hdop = parseFloat(fields[16]);
+          if (Number.isFinite(hdop)) {
+            state.nmeaFix.hdop = hdop;
+          }
+        }
+        if (fields[17]) {
+          const vdop = parseFloat(fields[17]);
+          if (Number.isFinite(vdop)) {
+            state.nmeaFix.vdop = vdop;
+          }
+        }
+        state.nmeaFix.updatedAt = now;
+        return;
+      }
+
+      if (sentence === "GSV" && fields.length >= 4) {
+        const totalMsgs = parseInt(fields[1], 10);
+        const msgNum = parseInt(fields[2], 10);
+        if (!Number.isFinite(totalMsgs) || !Number.isFinite(msgNum) || totalMsgs < 1 || msgNum < 1) {
+          return;
+        }
+        const sys = mapTalkerToSystem(talker);
+        const builderKey = head;
+        if (msgNum === 1 || !state.gsvBuilders[builderKey]) {
+          state.gsvBuilders[builderKey] = {
+            totalMsgs,
+            items: []
+          };
+        }
+        const builder = state.gsvBuilders[builderKey];
+        for (let i = 4; i + 3 < fields.length; i += 4) {
+          const svid = parseInt(fields[i], 10);
+          if (!Number.isFinite(svid) || svid <= 0) continue;
+          const elev = parseInt(fields[i + 1], 10);
+          const azim = parseInt(fields[i + 2], 10);
+          const cno = parseInt(fields[i + 3], 10);
+          const satSys = sys || mapTalkerToSystem(talker, svid);
+          if (!satSys) continue;
+          markSystem(satSys, now);
+          const usedTs = state.gsaUsedAt[satSys]?.get(svid) || 0;
+          builder.items.push({
+            system: satSys,
+            svid,
+            elev: Number.isFinite(elev) ? elev : null,
+            azim: Number.isFinite(azim) ? azim : null,
+            cno: Number.isFinite(cno) ? cno : 0,
+            used: now - usedTs <= OBSERVE_WINDOW_MS,
+            source: "NMEA"
+          });
+        }
+        if (msgNum >= totalMsgs) {
+          const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [] };
+          for (const sat of builder.items) {
+            if (grouped[sat.system]) {
+              grouped[sat.system].push(sat);
+            }
+          }
+          if (sys && grouped[sys]) {
+            state.nmeaSatellites[sys] = grouped[sys];
+            state.nmeaSatUpdatedAt[sys] = now;
+          } else {
+            for (const key of ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS"]) {
+              if (grouped[key].length > 0) {
+                state.nmeaSatellites[key] = grouped[key];
+                state.nmeaSatUpdatedAt[key] = now;
+              }
+            }
+          }
+          delete state.gsvBuilders[builderKey];
+        }
+        return;
+      }
+
+      if (sentence === "GGA" && fields.length >= 10) {
+        if (fields[1]) {
+          state.nmeaFix.utcTime = fields[1];
+        }
+        const lat = nmeaCoordToDecimal(fields[2], fields[3]);
+        const lon = nmeaCoordToDecimal(fields[4], fields[5]);
+        if (lat !== null && lon !== null) {
+          state.nmeaFix.lat = lat;
+          state.nmeaFix.lon = lon;
+        }
+        const qual = parseInt(fields[6], 10);
+        if (Number.isFinite(qual)) state.nmeaFix.fixQuality = qual;
+        const sats = parseInt(fields[7], 10);
+        if (Number.isFinite(sats)) state.nmeaFix.satsUsed = sats;
+        const hdop = parseFloat(fields[8]);
+        if (Number.isFinite(hdop)) state.nmeaFix.hdop = hdop;
+        const alt = parseFloat(fields[9]);
+        if (Number.isFinite(alt)) state.nmeaFix.alt = alt;
+        if (fields.length >= 12) {
+          const sep = parseFloat(fields[11]);
+          if (Number.isFinite(sep)) {
+            state.nmeaFix.sepGeoid = sep;
+            if (state.nmeaFix.alt !== null) {
+              state.nmeaFix.height = state.nmeaFix.alt + sep;
+            }
+          }
+        }
+        if (fields.length >= 14 && fields[13]) {
+          const age = parseFloat(fields[13]);
+          state.nmeaFix.dgpsAge = Number.isFinite(age) && age >= 0 ? age : null;
+        } else {
+          state.nmeaFix.dgpsAge = null;
+        }
+        if (fields.length >= 15 && fields[14] && fields[14].trim() !== "") {
+          state.nmeaFix.dgpsStation = fields[14].trim();
+        } else {
+          state.nmeaFix.dgpsStation = null;
+        }
+        state.nmeaFix.updatedAt = now;
+        return;
+      }
+
+      if (sentence === "RMC" && fields.length >= 10) {
+        if (fields[1]) {
+          state.nmeaFix.utcTime = fields[1];
+        }
+        if (fields[9]) {
+          state.nmeaFix.utcDate = fields[9];
+        }
+        const active = fields[2] === "A";
+        if (active) {
+          const lat = nmeaCoordToDecimal(fields[3], fields[4]);
+          const lon = nmeaCoordToDecimal(fields[5], fields[6]);
+          if (lat !== null && lon !== null) {
+            state.nmeaFix.lat = lat;
+            state.nmeaFix.lon = lon;
+          }
+          const knots = parseFloat(fields[7]);
+          if (Number.isFinite(knots)) {
+            state.nmeaFix.speed2D = knots * 0.514444444;
+          }
+          const cog = parseFloat(fields[8]);
+          if (Number.isFinite(cog)) {
+            state.nmeaFix.heading = cog;
+          }
+          if (state.nmeaFix.fixQuality === null || state.nmeaFix.fixQuality === 0) {
+            state.nmeaFix.fixQuality = 1;
+          }
+        } else if (fields[2] === "V") {
+          state.nmeaFix.fixQuality = 0;
+        }
+        if (fields.length >= 12 && fields[10] && (fields[11] === "E" || fields[11] === "W")) {
+          const mv = parseFloat(fields[10]);
+          if (Number.isFinite(mv) && mv >= 0 && mv <= 180) {
+            state.nmeaFix.magVar = mv;
+            state.nmeaFix.magVarDir = fields[11];
+          } else {
+            state.nmeaFix.magVar = null;
+            state.nmeaFix.magVarDir = null;
+          }
+        } else {
+          state.nmeaFix.magVar = null;
+          state.nmeaFix.magVarDir = null;
+        }
+        state.nmeaFix.updatedAt = now;
+        return;
+      }
+
+      if (sentence === "VTG" && fields.length >= 8) {
+        const cog = parseFloat(fields[1]);
+        if (Number.isFinite(cog)) {
+          state.nmeaFix.heading = cog;
+        }
+        const kmh = parseFloat(fields[7]);
+        const knots = parseFloat(fields[5]);
+        if (Number.isFinite(kmh)) {
+          state.nmeaFix.speed2D = kmh / 3.6;
+        } else if (Number.isFinite(knots)) {
+          state.nmeaFix.speed2D = knots * 0.514444444;
+        }
+        state.nmeaFix.updatedAt = now;
+        return;
+      }
+
+      if (sentence === "GLL" && fields.length >= 7) {
+        if (fields[5]) {
+          state.nmeaFix.utcTime = fields[5];
+        }
+        if (fields[6] === "A") {
+          const lat = nmeaCoordToDecimal(fields[1], fields[2]);
+          const lon = nmeaCoordToDecimal(fields[3], fields[4]);
+          if (lat !== null && lon !== null) {
+            state.nmeaFix.lat = lat;
+            state.nmeaFix.lon = lon;
+          }
+          if (state.nmeaFix.fixQuality === null || state.nmeaFix.fixQuality === 0) {
+            state.nmeaFix.fixQuality = 1;
+          }
+        } else if (fields[6] === "V" && (state.nmeaFix.fixQuality === null || state.nmeaFix.fixQuality === 1)) {
+          state.nmeaFix.fixQuality = 0;
+        }
+        state.nmeaFix.updatedAt = now;
+        return;
+      }
+
+      if (sentence === "ZDA" && fields.length >= 5) {
+        if (fields[1]) {
+          state.nmeaFix.utcTime = fields[1];
+        }
+        const day = parseInt(fields[2], 10);
+        const month = parseInt(fields[3], 10);
+        const year = parseInt(fields[4], 10);
+        if (Number.isFinite(day) && Number.isFinite(month) && Number.isFinite(year) && year >= 1980 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+          const pad2 = (n) => String(n).padStart(2, "0");
+          state.nmeaFix.utcFullDate = `${year}-${pad2(month)}-${pad2(day)}`;
+          state.nmeaFix.utcDate = `${pad2(day)}${pad2(month)}${String(year).slice(-2)}`;
+        }
+        state.nmeaFix.updatedAt = now;
+        return;
+      }
+
+      if (sentence === "GST" && fields.length >= 9) {
+        if (fields[1]) {
+          state.nmeaFix.utcTime = fields[1];
+        }
+        const numOrNull = (s) => {
+          const v = parseFloat(s);
+          return Number.isFinite(v) && v >= 0 ? v : null;
+        };
+        const orientVal = parseFloat(fields[5]);
+        state.nmeaFix.gstRms = numOrNull(fields[2]);
+        state.nmeaFix.gstSmjr = numOrNull(fields[3]);
+        state.nmeaFix.gstSmnr = numOrNull(fields[4]);
+        state.nmeaFix.gstOrient = Number.isFinite(orientVal) ? orientVal : null;
+        state.nmeaFix.stdLat = numOrNull(fields[6]);
+        state.nmeaFix.stdLon = numOrNull(fields[7]);
+        state.nmeaFix.stdAlt = numOrNull(fields[8]);
+        state.nmeaFix.gstUpdatedAt = now;
+        state.nmeaFix.updatedAt = now;
+      }
+    }
+
+    function feedAsbinDecoded(decoded, now) {
+      if (decoded.type === "NAV-SVINFO") {
+        state.lastBinSvinfoAt = now;
+        const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] };
+        const usedCounts = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0 };
+        let totalUsed = 0;
+        for (const sat of decoded.data.satellites || []) {
+          const targetSys = Object.prototype.hasOwnProperty.call(grouped, sat.system) ? sat.system : "OTHER";
+          grouped[targetSys].push({ ...sat, system: targetSys, source: "ASBIN" });
+          markSystem(targetSys, now);
+          if (sat.used) {
+            if (Object.prototype.hasOwnProperty.call(usedCounts, targetSys)) {
+              usedCounts[targetSys] += 1;
+            }
+            totalUsed += 1;
+          }
+        }
+        for (const sys of ALL_SAT_SYSTEMS) {
+          state.binSatellites[sys] = grouped[sys];
+          state.binSatUpdatedAt[sys] = now;
+        }
+        state.binSvCounts = {
+          total: totalUsed,
+          gps: usedCounts.GPS,
+          bds: usedCounts.BDS,
+          glonass: usedCounts.GLONASS,
+          galileo: usedCounts.GALILEO
+        };
+        state.binSvCountsUpdatedAt = now;
+      } else if (decoded.type === "NAV-POSLLH") {
+        const pos = decoded.data;
+        const valid = Math.abs(pos.lat) > 1e-6 || Math.abs(pos.lon) > 1e-6;
+        state.binPvUpdatedAt = now;
+        state.binPvSource = "ASBIN NAV-POSLLH";
+        state.binPv.updatedAt = now;
+        state.binPv.posValid = valid ? 7 : 0;
+        state.binPv.fixQuality = valid ? 7 : 0;
+        if (valid) {
+          state.binPv.lat = pos.lat;
+          state.binPv.lon = pos.lon;
+          state.binPv.height = pos.height;
+          state.binPv.sepGeoid = pos.sepGeoid;
+          state.binPv.alt = pos.alt;
+          state.binPv.hAcc = pos.hAcc;
+          state.binPv.vAcc = pos.vAcc;
+        }
+      } else if (decoded.type === "NAV-POSECEF") {
+        const ecef = decoded.data;
+        if (!state.binSol) state.binSol = makeEmptyFixState();
+        state.binSol.ecefX = ecef.ecefX;
+        state.binSol.ecefY = ecef.ecefY;
+        state.binSol.ecefZ = ecef.ecefZ;
+        state.binSol.pAcc = ecef.pAcc;
+        state.binSolUpdatedAt = now;
+        state.binSolSource = "ASBIN NAV-POSECEF";
+      } else if (decoded.type === "NAV-VELECEF") {
+        const vel = decoded.data;
+        if (!state.binSol) state.binSol = makeEmptyFixState();
+        state.binSol.ecefVX = vel.ecefVX;
+        state.binSol.ecefVY = vel.ecefVY;
+        state.binSol.ecefVZ = vel.ecefVZ;
+        state.binSol.sAcc = vel.sAcc;
+        state.binSolUpdatedAt = now;
+        if (!state.binSolSource) state.binSolSource = "ASBIN NAV-VELECEF";
+      } else if (decoded.type === "NAV-VELNED") {
+        const vel = decoded.data;
+        state.binPvUpdatedAt = now;
+        if (!state.binPvSource) state.binPvSource = "ASBIN NAV-VELNED";
+        state.binPv.updatedAt = now;
+        state.binPv.velValid = 1;
+        state.binPv.velN = vel.velN;
+        state.binPv.velE = vel.velE;
+        state.binPv.velU = vel.velU;
+        state.binPv.speed2D = vel.speed2D;
+        state.binPv.speed3D = vel.speed3D;
+        state.binPv.heading = vel.heading;
+        state.binPv.sAcc = vel.sAcc;
+        state.binPv.cAcc = vel.cAcc;
+      } else if (decoded.type === "NAV-DOP") {
+        state.dop = decoded.data;
+        state.dopUpdatedAt = now;
+      } else if (decoded.type === "NAV-TIMEUTC") {
+        state.timeUtc = decoded.data;
+        state.timeUtcUpdatedAt = now;
+      } else if (decoded.type === "NAV-TIME") {
+        state.navTime = decoded.data;
+        state.navTimeUpdatedAt = now;
+      } else if (decoded.type === "NAV-CLOCK") {
+        state.clock = { ...decoded.data, protocol: "ASBIN" };
+        state.clockUpdatedAt = now;
+      } else if (decoded.type === "NAV-SVIN") {
+        state.navSvin = decoded.data;
+        state.navSvinUpdatedAt = now;
+      } else if (decoded.type === "NAV-AUTO") {
+        const auto = decoded.data;
+        if (auto.lat !== null && auto.lon !== null && now - state.binPvUpdatedAt > 500) {
+          state.binPvUpdatedAt = now;
+          state.binPvSource = "ASBIN NAV-AUTO";
+          state.binPv.updatedAt = now;
+          state.binPv.lat = auto.lat;
+          state.binPv.lon = auto.lon;
+          if (auto.alt !== null) state.binPv.alt = auto.alt;
+          state.binPv.posValid = auto.fixState > 0 ? 7 : 0;
+          state.binPv.fixQuality = auto.fixState > 0 ? 7 : 0;
+        }
+      } else if (decoded.type === "MON-VER") {
+        if (decoded.data.hwVersion) state.hwModel = decoded.data.hwVersion;
+        if (decoded.data.swVersion) state.swVersion = decoded.data.swVersion;
+        updateVersionText();
+      }
+    }
+
+    function feedCasicDecoded(decoded, now) {
+      if (decoded.type === "NAV-SVINFO") {
+        state.lastBinSvinfoAt = now;
+        const sys = decoded.data.system;
+        markSystem(sys, now);
+        state.binSatellites[sys] = decoded.data.satellites.map((s) => ({
+          ...s,
+          source: "CASIC"
+        }));
+        state.binSatUpdatedAt[sys] = now;
+      } else if (decoded.type === "NAV-STATUS") {
+        state.navStatus = decoded.data;
+        state.navStatusUpdatedAt = now;
+      } else if (decoded.type === "NAV-TIMEUTC") {
+        state.timeUtc = decoded.data;
+        state.timeUtcUpdatedAt = now;
+      } else if (decoded.type === "NAV-PV") {
+        const pv = decoded.data;
+        if (pv.system & NAV_SYSTEM_MASK.GPS) markSystem("GPS", now);
+        if (pv.system & NAV_SYSTEM_MASK.BDS) markSystem("BDS", now);
+        if (pv.system & NAV_SYSTEM_MASK.GLONASS) markSystem("GLONASS", now);
+
+        state.binPvUpdatedAt = now;
+        state.binPvSource = "CASIC NAV-PV";
+        state.binPv.posValid = pv.posValid;
+        state.binPv.velValid = pv.velValid;
+        state.binPv.satsUsed = pv.numSV;
+        state.binPv.numSVGPS = pv.numSVGPS;
+        state.binPv.numSVBDS = pv.numSVBDS;
+        state.binPv.numSVGLN = pv.numSVGLN;
+        state.binPv.pDop = pv.pDop;
+        state.binPv.updatedAt = now;
+
+        if (pv.posValid > 0 && pv.lat !== null && pv.lon !== null) {
+          state.binPv.lat = pv.lat;
+          state.binPv.lon = pv.lon;
+          state.binPv.height = pv.height;
+          state.binPv.sepGeoid = pv.sepGeoid;
+          state.binPv.alt = pv.alt;
+          state.binPv.hAcc = pv.hAcc;
+          state.binPv.vAcc = pv.vAcc;
+          state.binPv.fixQuality = pv.posValid;
+        } else if (pv.posValid === 0) {
+          state.binPv.fixQuality = 0;
+        }
+
+        if (pv.velValid > 0) {
+          state.binPv.velN = pv.velN;
+          state.binPv.velE = pv.velE;
+          state.binPv.velU = pv.velU;
+          state.binPv.speed2D = pv.speed2D;
+          state.binPv.speed3D = pv.speed3D;
+          state.binPv.heading = pv.heading;
+          state.binPv.sAcc = pv.sAcc;
+          state.binPv.cAcc = pv.cAcc;
+        }
+      } else if (decoded.type === "NAV-DOP") {
+        state.dop = decoded.data;
+        state.dopUpdatedAt = now;
+      } else if (decoded.type === "NAV-SOL") {
+        const sol = decoded.data;
+        if (sol.system & NAV_SYSTEM_MASK.GPS) markSystem("GPS", now);
+        if (sol.system & NAV_SYSTEM_MASK.BDS) markSystem("BDS", now);
+        if (sol.system & NAV_SYSTEM_MASK.GLONASS) markSystem("GLONASS", now);
+        state.binSol = sol;
+        state.binSolUpdatedAt = now;
+        state.binSolSource = "CASIC NAV-SOL";
+      } else if (decoded.type === "NAV-CLOCK") {
+        state.clock = decoded.data;
+        state.clockUpdatedAt = now;
+      } else if (decoded.type === "TIM-TP") {
+        state.timTp = decoded.data;
+        state.timTpUpdatedAt = now;
+      } else if (decoded.type === "MON-VER") {
+        if (decoded.data.hwVersion) state.hwModel = decoded.data.hwVersion;
+        if (decoded.data.swVersion) state.swVersion = decoded.data.swVersion;
+        updateVersionText();
+      }
+    }
+
+    function feedBinaryDecoded(decoded) {
+      if (!decoded) return;
+      const now = Date.now();
+      if (decoded.data && Number.isFinite(decoded.data.runTimeMs)) {
+        state.runTimeMs = decoded.data.runTimeMs;
+        state.runTimeUpdatedAt = now;
+      }
+      if (decoded.protocol === "ASBIN") {
+        feedAsbinDecoded(decoded, now);
+        return;
+      }
+      feedCasicDecoded(decoded, now);
+    }
+
+    function getSnapshot() {
+      const now = Date.now();
+      const observedSystems = {
+        gps: now - state.observedSystemsAt.GPS <= OBSERVE_WINDOW_MS,
+        bds: now - state.observedSystemsAt.BDS <= OBSERVE_WINDOW_MS,
+        glonass: now - state.observedSystemsAt.GLONASS <= OBSERVE_WINDOW_MS,
+        galileo: now - state.observedSystemsAt.GALILEO <= OBSERVE_WINDOW_MS,
+        qzss: now - state.observedSystemsAt.QZSS <= OBSERVE_WINDOW_MS,
+        sbas: now - state.observedSystemsAt.SBAS <= OBSERVE_WINDOW_MS
+      };
+
+      const observedNmea = {};
+      for (const name of ["GGA", "GLL", "GSA", "GSV", "RMC", "VTG", "ZDA", "TXT", "GST"]) {
+        observedNmea[name] = now - (state.observedNmeaAt[name] || 0) <= OBSERVE_WINDOW_MS;
+      }
+
+      const satellites = [];
+      for (const sys of ALL_SAT_SYSTEMS) {
+        const binFresh = now - state.binSatUpdatedAt[sys] <= OBSERVE_WINDOW_MS;
+        const nmeaFresh = now - state.nmeaSatUpdatedAt[sys] <= OBSERVE_WINDOW_MS;
+        let list = [];
+        if (binFresh && state.binSatellites[sys].length > 0) {
+          list = state.binSatellites[sys];
+        } else if (nmeaFresh) {
+          list = state.nmeaSatellites[sys];
+        }
+        for (const sat of list) {
+          const usedTs = state.gsaUsedAt[sys]?.get(sat.svid) || 0;
+          const used =
+            sat.source === "CASIC" || sat.source === "ASBIN"
+              ? sat.used
+              : now - usedTs <= OBSERVE_WINDOW_MS;
+          satellites.push({ ...sat, used });
+        }
+      }
+
+      satellites.sort((a, b) => {
+        if (a.system !== b.system) {
+          const order = { GPS: 0, BDS: 1, GLONASS: 2, GALILEO: 3, QZSS: 4, SBAS: 5, OTHER: 6 };
+          return (order[a.system] ?? 9) - (order[b.system] ?? 9);
+        }
+        return (b.cno || 0) - (a.cno || 0) || a.svid - b.svid;
+      });
+
+      const pvFresh = state.binPvUpdatedAt > 0 && now - state.binPvUpdatedAt <= OBSERVE_WINDOW_MS;
+      const solFresh = state.binSolUpdatedAt > 0 && now - state.binSolUpdatedAt <= OBSERVE_WINDOW_MS;
+      const dopFresh = state.dopUpdatedAt > 0 && now - state.dopUpdatedAt <= OBSERVE_WINDOW_MS;
+      const nmeaFresh = state.nmeaFix.updatedAt > 0 && now - state.nmeaFix.updatedAt <= OBSERVE_WINDOW_MS;
+      const hasSol = state.binSolUpdatedAt > 0 && state.binSol !== null;
+      const hasPv = state.binPv.updatedAt > 0;
+      const useBinPv = pvFresh || (hasPv && state.nmeaFix.updatedAt === 0 && !solFresh);
+      const useBinSol = !useBinPv && (solFresh || (hasSol && state.nmeaFix.updatedAt === 0));
+      const sol = state.binSol;
+      const primary = useBinPv ? state.binPv : (useBinSol && sol ? sol : state.nmeaFix);
+      const fallback = useBinPv ? (sol || state.nmeaFix) : (state.nmeaFix.updatedAt > 0 ? state.nmeaFix : state.binPv);
+      const pick = (key) => {
+        if (primary[key] !== null && primary[key] !== undefined) return primary[key];
+        if (fallback[key] !== null && fallback[key] !== undefined) return fallback[key];
+        if (sol && sol[key] !== null && sol[key] !== undefined) return sol[key];
+        return null;
+      };
+
+      const gsaCounts = { gps: 0, bds: 0, glonass: 0, galileo: 0 };
+      let hasGsaCounts = false;
+      for (const [sysKey, prop] of [["GPS", "gps"], ["BDS", "bds"], ["GLONASS", "glonass"], ["GALILEO", "galileo"]]) {
+        if (state.gsaEpochAt[sysKey] > 0 && now - state.gsaEpochAt[sysKey] <= OBSERVE_WINDOW_MS) {
+          let cnt = 0;
+          for (const ts of state.gsaUsedAt[sysKey].values()) {
+            if (now - ts <= OBSERVE_WINDOW_MS) cnt += 1;
+          }
+          gsaCounts[prop] = cnt;
+          hasGsaCounts = true;
+        }
+      }
+
+      const useDop = dopFresh || (state.dop !== null && !pvFresh && !nmeaFresh);
+      const dopData = useDop ? state.dop : null;
+      const pDopVal = dopFresh && dopData?.pDop !== null && dopData?.pDop !== undefined
+        ? dopData.pDop
+        : pick("pDop");
+      const hDopVal = dopFresh && dopData?.hDop !== null && dopData?.hDop !== undefined
+        ? dopData.hDop
+        : pick("hdop");
+      const vDopVal = dopFresh && dopData?.vDop !== null && dopData?.vDop !== undefined
+        ? dopData.vDop
+        : state.nmeaFix.vdop;
+      const tDopVal = dopData?.tDop ?? null;
+      const gDopVal = dopData?.gDop ?? (pDopVal !== null && tDopVal !== null ? Math.hypot(pDopVal, tDopVal) : null);
+
+      const fixSource = useBinPv
+        ? (state.binPvSource || "CASIC NAV-PV")
+        : (useBinSol ? (state.binSolSource || "CASIC NAV-SOL") : (state.nmeaFix.updatedAt > 0 ? "NMEA" : ""));
+
+      const svCountsFresh = state.binSvCountsUpdatedAt > 0 && now - state.binSvCountsUpdatedAt <= OBSERVE_WINDOW_MS;
+      const svCounts = (svCountsFresh || (state.binSvCounts !== null && !nmeaFresh && !solFresh && state.binPv.satsUsed === null))
+        ? state.binSvCounts
+        : null;
+
+      const fix = {
+        hasData: hasPv || hasSol || state.nmeaFix.updatedAt > 0 || state.dopUpdatedAt > 0,
+        pvActive: pvFresh,
+        solActive: solFresh,
+        dopActive: dopFresh,
+        nmeaActive: nmeaFresh,
+        active: pvFresh || solFresh || nmeaFresh,
+        source: fixSource,
+        lat: pick("lat"),
+        lon: pick("lon"),
+        alt: pick("alt"),
+        height: pick("height"),
+        sepGeoid: pick("sepGeoid"),
+        ecefX: sol ? sol.ecefX : null,
+        ecefY: sol ? sol.ecefY : null,
+        ecefZ: sol ? sol.ecefZ : null,
+        ecefVX: sol ? sol.ecefVX : null,
+        ecefVY: sol ? sol.ecefVY : null,
+        ecefVZ: sol ? sol.ecefVZ : null,
+        pAcc: sol ? sol.pAcc : null,
+        gDop: gDopVal,
+        hdop: hDopVal,
+        vdop: vDopVal,
+        pDop: pDopVal,
+        nDop: dopData?.nDop ?? null,
+        eDop: dopData?.eDop ?? null,
+        tDop: tDopVal,
+        hAcc: pick("hAcc"),
+        vAcc: pick("vAcc"),
+        velN: pick("velN"),
+        velE: pick("velE"),
+        velU: pick("velU"),
+        speed2D: pick("speed2D"),
+        speed3D: pick("speed3D"),
+        heading: pick("heading"),
+        sAcc: pick("sAcc"),
+        cAcc: pick("cAcc"),
+        fixQuality: pick("fixQuality"),
+        gsaFixType: state.nmeaFix.gsaFixType,
+        posValid: pvFresh ? state.binPv.posValid : (sol ? sol.posValid : state.binPv.posValid),
+        velValid: pvFresh ? state.binPv.velValid : (sol ? sol.velValid : state.binPv.velValid),
+        satsUsed: (svCounts && svCountsFresh)
+          ? svCounts.total
+          : (useBinPv && state.binPv.satsUsed !== null
+            ? state.binPv.satsUsed
+            : (useBinSol && sol && sol.numSV !== null
+              ? sol.numSV
+              : (state.nmeaFix.satsUsed !== null
+                ? state.nmeaFix.satsUsed
+                : (svCounts ? svCounts.total : (hasGsaCounts ? null : pick("satsUsed")))))),
+        numSVGPS: (svCounts && svCountsFresh)
+          ? svCounts.gps
+          : (useBinPv && state.binPv.numSVGPS !== null
+            ? state.binPv.numSVGPS
+            : (useBinSol && sol && sol.numSVGPS !== null
+              ? sol.numSVGPS
+              : (hasGsaCounts ? gsaCounts.gps : (svCounts ? svCounts.gps : (sol ? sol.numSVGPS : state.binPv.numSVGPS))))),
+        numSVBDS: (svCounts && svCountsFresh)
+          ? svCounts.bds
+          : (useBinPv && state.binPv.numSVBDS !== null
+            ? state.binPv.numSVBDS
+            : (useBinSol && sol && sol.numSVBDS !== null
+              ? sol.numSVBDS
+              : (hasGsaCounts ? gsaCounts.bds : (svCounts ? svCounts.bds : (sol ? sol.numSVBDS : state.binPv.numSVBDS))))),
+        numSVGLN: (svCounts && svCountsFresh)
+          ? svCounts.glonass
+          : (useBinPv && state.binPv.numSVGLN !== null
+            ? state.binPv.numSVGLN
+            : (useBinSol && sol && sol.numSVGLN !== null
+              ? sol.numSVGLN
+              : (hasGsaCounts ? gsaCounts.glonass : (svCounts ? svCounts.glonass : (sol ? sol.numSVGLN : state.binPv.numSVGLN))))),
+        numSVGAL: (svCounts && svCountsFresh)
+          ? svCounts.galileo
+          : (useBinPv && Number.isFinite(state.binPv.numSVGAL)
+            ? state.binPv.numSVGAL
+            : (hasGsaCounts && gsaCounts.galileo > 0
+              ? gsaCounts.galileo
+              : (svCounts ? svCounts.galileo : null))),
+        utcTime: state.nmeaFix.utcTime,
+        utcDate: state.nmeaFix.utcDate,
+        utcFullDate: state.nmeaFix.utcFullDate,
+        dgpsAge: state.nmeaFix.dgpsAge,
+        dgpsStation: state.nmeaFix.dgpsStation,
+        magVar: state.nmeaFix.magVar,
+        magVarDir: state.nmeaFix.magVarDir,
+        gstRms: state.nmeaFix.gstRms,
+        gstSmjr: state.nmeaFix.gstSmjr,
+        gstSmnr: state.nmeaFix.gstSmnr,
+        gstOrient: state.nmeaFix.gstOrient,
+        stdLat: state.nmeaFix.stdLat,
+        stdLon: state.nmeaFix.stdLon,
+        stdAlt: state.nmeaFix.stdAlt,
+        gstActive: state.nmeaFix.gstUpdatedAt > 0 && now - state.nmeaFix.gstUpdatedAt <= OBSERVE_WINDOW_MS,
+        updatedAt: Math.max(state.binPv.updatedAt, state.binSolUpdatedAt, state.dopUpdatedAt, state.nmeaFix.updatedAt)
+      };
+
+      return {
+        observedSystems,
+        observedNmea,
+        satellites,
+        navSvinfoActive: state.lastBinSvinfoAt > 0 && now - state.lastBinSvinfoAt <= OBSERVE_WINDOW_MS,
+        versionText: state.versionText,
+        antennaStatus: state.antennaStatus,
+        operatingMode: state.operatingMode ? { ...state.operatingMode } : null,
+        txtLines: state.txtLines.slice(),
+        runTime: {
+          hasData: state.runTimeMs !== null,
+          ms: state.runTimeMs,
+          updatedAt: state.runTimeUpdatedAt,
+          active: state.runTimeUpdatedAt > 0 && now - state.runTimeUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        navStatus: {
+          ...(state.navStatus || {}),
+          hasData: Boolean(state.navStatus),
+          updatedAt: state.navStatusUpdatedAt,
+          active: state.navStatusUpdatedAt > 0 && now - state.navStatusUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        timeUtc: {
+          ...(state.timeUtc || {}),
+          hasData: Boolean(state.timeUtc),
+          updatedAt: state.timeUtcUpdatedAt,
+          active: state.timeUtcUpdatedAt > 0 && now - state.timeUtcUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        navTime: {
+          ...(state.navTime || {}),
+          hasData: Boolean(state.navTime),
+          updatedAt: state.navTimeUpdatedAt,
+          active: state.navTimeUpdatedAt > 0 && now - state.navTimeUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        clock: {
+          ...(state.clock || {}),
+          hasData: Boolean(state.clock),
+          updatedAt: state.clockUpdatedAt,
+          active: state.clockUpdatedAt > 0 && now - state.clockUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        timTp: {
+          ...(state.timTp || {}),
+          hasData: Boolean(state.timTp),
+          updatedAt: state.timTpUpdatedAt,
+          active: state.timTpUpdatedAt > 0 && now - state.timTpUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        navSvin: {
+          ...(state.navSvin || {}),
+          hasData: Boolean(state.navSvin),
+          updatedAt: state.navSvinUpdatedAt,
+          active: state.navSvinUpdatedAt > 0 && now - state.navSvinUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        fix
+      };
+    }
+
+    function reset() {
+      state.observedSystemsAt = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0 };
+      state.observedNmeaAt = {};
+      state.gsaUsedAt = { GPS: new Map(), BDS: new Map(), GLONASS: new Map(), GALILEO: new Map(), QZSS: new Map(), SBAS: new Map() };
+      state.gsaEpochAt = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0 };
+      state.gsvBuilders = {};
+      state.nmeaSatellites = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] };
+      state.nmeaSatUpdatedAt = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0, OTHER: 0 };
+      state.binSatellites = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] };
+      state.binSatUpdatedAt = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0, OTHER: 0 };
+      state.lastBinSvinfoAt = 0;
+      state.hwModel = "";
+      state.swVersion = "";
+      state.antennaStatus = "";
+      state.operatingMode = null;
+      state.versionText = "";
+      state.txtLines = [];
+      state.runTimeMs = null;
+      state.runTimeUpdatedAt = 0;
+      state.navStatus = null;
+      state.navStatusUpdatedAt = 0;
+      state.timeUtc = null;
+      state.timeUtcUpdatedAt = 0;
+      state.navTime = null;
+      state.navTimeUpdatedAt = 0;
+      state.clock = null;
+      state.clockUpdatedAt = 0;
+      state.timTp = null;
+      state.timTpUpdatedAt = 0;
+      state.navSvin = null;
+      state.navSvinUpdatedAt = 0;
+      state.nmeaFix = makeEmptyFixState();
+      state.binPv = makeEmptyFixState();
+      state.binPvUpdatedAt = 0;
+      state.binPvSource = "";
+      state.binSvCounts = null;
+      state.binSvCountsUpdatedAt = 0;
+      state.binSol = null;
+      state.binSolUpdatedAt = 0;
+      state.binSolSource = "";
+      state.dop = null;
+      state.dopUpdatedAt = 0;
+    }
+
+    return {
+      feedNmeaPayload,
+      feedBinaryDecoded,
+      getSnapshot,
+      reset
+    };
+  }
+
+  function hasValidFix(fix, navStatus) {
+    if (!fix && !navStatus) return false;
+    if (fix && (fix.pvActive || fix.solActive) && fix.posValid !== null && fix.posValid !== undefined) {
+      return fix.posValid >= 5;
+    }
+    if (fix && fix.nmeaActive) {
+      if (fix.fixQuality !== null && fix.fixQuality !== undefined) {
+        return fix.fixQuality > 0 && fix.gsaFixType !== 1;
+      }
+      if (fix.gsaFixType !== null && fix.gsaFixType !== undefined) {
+        return fix.gsaFixType >= 2;
+      }
+      return fix.lat !== null && fix.lon !== null;
+    }
+    if (navStatus && navStatus.active && Number.isFinite(navStatus.posValid)) {
+      return navStatus.posValid >= 5;
+    }
+    return false;
+  }
+
+  function formatFixQualityLabel(fix, navStatus) {
+    const pvMap = {
+      0: "No Fix",
+      1: "Ext Pos",
+      2: "Estimated",
+      3: "Hold (Last Pos)",
+      4: "DR",
+      5: "Quick Fix",
+      6: "2D Fix",
+      7: "3D Fix",
+      8: "GNSS+DR"
+    };
+    if (fix && (fix.pvActive || fix.solActive) && fix.posValid !== null && fix.posValid !== undefined) {
+      return pvMap[fix.posValid] || `Valid (${fix.posValid})`;
+    }
+    if (fix && fix.fixQuality !== null && fix.fixQuality !== undefined) {
+      const ggaMap = {
+        0: "No Fix",
+        1: "GNSS Fix",
+        2: "DGPS",
+        4: "RTK Fix",
+        5: "RTK Float",
+        6: "DR"
+      };
+      if (fix.fixQuality === 0 || fix.gsaFixType === 1) {
+        return "No Fix";
+      }
+      if (fix.fixQuality === 1 && (fix.gsaFixType === 2 || fix.gsaFixType === 3)) {
+        return `${fix.gsaFixType}D Fix`;
+      }
+      if (fix.fixQuality > 1 && (fix.gsaFixType === 2 || fix.gsaFixType === 3)) {
+        return `${ggaMap[fix.fixQuality] || `Fix (${fix.fixQuality})`} (${fix.gsaFixType}D)`;
+      }
+      return ggaMap[fix.fixQuality] || `Fix (${fix.fixQuality})`;
+    }
+    if (fix && fix.gsaFixType === 1) {
+      return "No Fix";
+    }
+    if (fix && (fix.gsaFixType === 2 || fix.gsaFixType === 3)) {
+      return `${fix.gsaFixType}D Fix`;
+    }
+    if (navStatus && navStatus.hasData && Number.isFinite(navStatus.posValid)) {
+      return pvMap[navStatus.posValid] || `Valid (${navStatus.posValid})`;
+    }
+    return fix && fix.hasData ? "Waiting" : "--";
+  }
+
+  const sharedTracker = createGnssTracker();
+
+  global.GnssTracker = {
+    OBSERVE_WINDOW_MS,
+    mapTalkerToSystem,
+    hasValidFix,
+    formatFixQualityLabel,
+    createGnssTracker,
+    sharedTracker
+  };
+})(window);

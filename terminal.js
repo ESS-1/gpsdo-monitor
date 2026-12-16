@@ -72,9 +72,56 @@
     "0A:04": "MON-VER"
   };
 
+  const ASBIN_MESSAGE_NAMES = {
+    "01:01": "NAV-POSECEF",
+    "01:02": "NAV-POSLLH",
+    "01:04": "NAV-DOP",
+    "01:05": "NAV-TIME",
+    "01:11": "NAV-VELECEF",
+    "01:12": "NAV-VELNED",
+    "01:21": "NAV-TIMEUTC",
+    "01:22": "NAV-CLOCK",
+    "01:30": "NAV-SVINFO",
+    "01:31": "NAV-SVIN",
+    "01:C0": "NAV-AUTO",
+    "05:00": "ACK-NAK",
+    "05:01": "ACK-ACK",
+    "06:00": "CFG-PRT",
+    "06:01": "CFG-MSG",
+    "06:02": "CFG-INF",
+    "06:03": "CFG-RST",
+    "06:04": "CFG-RATE",
+    "06:07": "CFG-PPS",
+    "06:08": "CFG-NMEA",
+    "06:09": "CFG-CFG",
+    "06:0A": "CFG-DOP",
+    "06:0B": "CFG-ELEV",
+    "06:0C": "CFG-NAVSAT",
+    "06:0D": "CFG-HEIGHT",
+    "06:0E": "CFG-SBAS",
+    "06:0F": "CFG-SPDHOLD",
+    "06:12": "CFG-SURVEY",
+    "06:13": "CFG-FIXEDLLA",
+    "06:14": "CFG-FIXEDECEF",
+    "06:40": "CFG-SIMPLERST",
+    "06:43": "CFG-NMEAVER",
+    "0A:04": "MON-VER",
+    "F0:00": "NMEA-GGA",
+    "F0:01": "NMEA-GLL",
+    "F0:02": "NMEA-GSA",
+    "F0:03": "NMEA-GRS",
+    "F0:04": "NMEA-GSV",
+    "F0:05": "NMEA-RMC",
+    "F0:06": "NMEA-VTG",
+    "F0:07": "NMEA-ZDA",
+    "F0:08": "NMEA-GST",
+    "F0:20": "NMEA-TXT"
+  };
+
   const elements = {
     loadHotStartBtn: document.getElementById("terminalLoadHotStartBtn"),
     loadPollPrtBtn: document.getElementById("terminalLoadPollPrtBtn"),
+    loadAsbinMonVerBtn: document.getElementById("terminalLoadAsbinMonVerBtn"),
     clearLogBtn: document.getElementById("terminalClearLogBtn"),
     sendBtn: document.getElementById("terminalSendBtn"),
     commandMode: document.getElementById("terminalCommandMode"),
@@ -126,7 +173,9 @@
 
   function describeBinaryMessage(protocol, cls, id) {
     const key = `${hexByte(cls)}:${hexByte(id)}`;
-    const dict = protocol === "CASIC" ? CASIC_MESSAGE_NAMES : UBX_MESSAGE_NAMES;
+    let dict = UBX_MESSAGE_NAMES;
+    if (protocol === "CASIC") dict = CASIC_MESSAGE_NAMES;
+    else if (protocol === "ASBIN") dict = window.AllystarProtocol?.MESSAGE_NAMES || ASBIN_MESSAGE_NAMES;
     return dict[key] || `${protocol}-${key}`;
   }
 
@@ -265,6 +314,98 @@
       const hw = p.length >= 64 ? dec.decode(p.slice(32, 64)).split("\0")[0].trim() : "";
       return [hw, sw].filter(Boolean).join(" · ") || "OK";
     }
+    if (frame.protocol === "ASBIN") {
+      const dec = window.AllystarProtocol?.decodeBinaryFrame?.(frame);
+      if (dec?.data) {
+        const d = dec.data;
+        if (dec.type === "MON-VER") {
+          return [d.hwVersion, d.swVersion, ...(d.extensions || [])].filter(Boolean).join(" · ") || "OK";
+        }
+        if (dec.type === "CFG-PRT") {
+          return `port=${d.portId} baud=${d.baudRate}`;
+        }
+        if (dec.type === "CFG-MSG") {
+          return `msg=${describeBinaryMessage("ASBIN", d.targetCls, d.targetId)} (${d.targetKey}) rate=${d.rate}`;
+        }
+        if (dec.type === "CFG-RATE") {
+          return `meas=${d.measRateMs}ms nav=${d.navRate} ref=${d.timeRef}`;
+        }
+        if (dec.type === "CFG-PPS") {
+          return `period=${d.periodUs}us width=${d.widthUs}us off=${d.offsetNs}ns pol=${d.polarity} gpio=${d.gpio} sync=${d.sync}`;
+        }
+        if (dec.type === "CFG-NAVSAT") {
+          return `mask=0x${(d.enableMask >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
+        }
+        if (dec.type === "CFG-ELEV") {
+          return `trk=${d.trkDeg.toFixed(1)}deg nav=${d.naviDeg.toFixed(1)}deg`;
+        }
+        if (dec.type === "CFG-DOP") {
+          return `pDOP=${d.pDop.toFixed(2)} tDOP=${d.tDop.toFixed(2)}`;
+        }
+        if (dec.type === "CFG-SPDHOLD") {
+          return `hold=${d.thresholdMS.toFixed(2)}m/s (${d.thresholdCmS}cm/s)`;
+        }
+        if (dec.type === "CFG-SURVEY") {
+          return `minDur=${d.minDurS}s accLimit=${(d.accLimitMm / 1000).toFixed(2)}m`;
+        }
+        if (dec.type === "CFG-FIXEDECEF") {
+          return `X=${d.xM.toFixed(2)} Y=${d.yM.toFixed(2)} Z=${d.zM.toFixed(2)}m`;
+        }
+        if (dec.type === "CFG-FIXEDLLA") {
+          return `lat=${d.latDeg.toFixed(6)} lon=${d.lonDeg.toFixed(6)} alt=${d.altM.toFixed(2)}m`;
+        }
+        if (dec.type === "CFG-NMEAVER") {
+          return d.label ? `ver=0x${hexByte(d.version)} (${d.label})` : `ver=0x${hexByte(d.version)}`;
+        }
+        if (dec.type === "CFG-NMEA") {
+          return `ver=0x${hexByte(d.nmeaVersion)} maxSV=${d.numSV} filter=0x${hexByte(d.filter)}`;
+        }
+        if (dec.type === "CFG-HEIGHT") {
+          return `min=${d.minHeight}m max=${d.maxHeight}m${d.variant === "full16" ? ` fixed=${d.fixedHeight}m mode=${d.mode}` : " (8B)"}`;
+        }
+        if (dec.type === "CFG-SBAS") {
+          return d.empty ? "empty (len=0)" : `mode=${d.mode} usage=0x${hexByte(d.usage)} max=${d.maxSbas}`;
+        }
+        if (dec.type === "CFG-INF") {
+          return `proto=${d.protocolId}`;
+        }
+        if (dec.type === "NAV-POSLLH") {
+          return `lat=${d.lat.toFixed(6)} lon=${d.lon.toFixed(6)} alt=${d.alt.toFixed(1)}m hAcc=${d.hAcc.toFixed(1)}m`;
+        }
+        if (dec.type === "NAV-POSECEF") {
+          return `X=${d.ecefX.toFixed(1)} Y=${d.ecefY.toFixed(1)} Z=${d.ecefZ.toFixed(1)} pAcc=${d.pAcc.toFixed(1)}m`;
+        }
+        if (dec.type === "NAV-VELNED") {
+          return `v2d=${d.speed2D.toFixed(2)}m/s hdg=${d.heading.toFixed(1)}deg`;
+        }
+        if (dec.type === "NAV-DOP") {
+          return `g=${d.gDop.toFixed(1)} p=${d.pDop.toFixed(1)} h=${d.hDop.toFixed(1)} v=${d.vDop.toFixed(1)} t=${d.tDop.toFixed(1)}`;
+        }
+        if (dec.type === "NAV-TIME") {
+          return `${d.navSysName} W${d.week}/${(d.refTowMs / 1000).toFixed(1)}s leap=${d.leapSec} err=${d.timeErrNs}ns`;
+        }
+        if (dec.type === "NAV-TIMEUTC") {
+          const pad2 = (n) => String(n).padStart(2, "0");
+          const pad3 = (n) => String(n).padStart(3, "0");
+          return `${d.year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}.${pad3(d.ms)} UTC valid=0x${hexByte(d.valid)}`;
+        }
+        if (dec.type === "NAV-CLOCK") {
+          return `bias=${d.clkBNs}ns drift=${d.driftPpb}ppb tAcc=${d.tAccNs}ns fAcc=${d.fAccPpb.toFixed(2)}ppb`;
+        }
+        if (dec.type === "NAV-SVINFO") {
+          const sats = d.satellites || [];
+          const used = sats.filter((s) => s.used).length;
+          const layoutTag = d.layout && d.layout !== "24B-u2" ? ` ${d.layout}` : "";
+          return `ch=${sats.length}/${d.numCh ?? sats.length} used=${used}${layoutTag}`;
+        }
+        if (dec.type === "NAV-SVIN") {
+          return `posUsed=${d.posUsed} std=${d.meanStdDevM.toFixed(3)}m valid=${d.valid ? 1 : 0} done=${d.finished ? 1 : 0}`;
+        }
+        if (dec.type === "NAV-AUTO") {
+          return `fix=${d.fixState} ${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+        }
+      }
+    }
     return "OK";
   }
 
@@ -276,7 +417,10 @@
     const isBinary =
       entry.kind === "binary" ||
       (entry.direction &&
-        (entry.direction.includes("CASIC") || entry.direction.includes("UBX") || entry.direction.includes("BIN")));
+        (entry.direction.includes("CASIC") ||
+          entry.direction.includes("UBX") ||
+          entry.direction.includes("ASBIN") ||
+          entry.direction.includes("BIN")));
     if (isBinary && !elements.filterBinary.checked) {
       return false;
     }
@@ -406,10 +550,17 @@
       .replace(/\t/g, "\\t");
   }
 
-  function parseCasicHexInput(source) {
+  function parseBinaryHexInput(protocol, source) {
+    const isAsbin = protocol === "asbin";
     const trimmed = source.trim();
     if (trimmed.length === 0) {
-      return { ok: false, empty: true, error: "BA CE <len> <cls> <id> [payload] <ckSum>" };
+      return {
+        ok: false,
+        empty: true,
+        error: isAsbin
+          ? "F1 D9 <cls> <id> <len> [payload] <ckA> <ckB>"
+          : "BA CE <len> <cls> <id> [payload] <ckSum>"
+      };
     }
     const tokens = trimmed.replace(/[,;:]+/g, " ").split(/\s+/).filter(Boolean);
     const bytes = [];
@@ -426,7 +577,9 @@
     const cls = bytes[0];
     const id = bytes[1];
     const payload = bytes.slice(2);
-    const packet = window.GpsdoStream.buildCasicPacket(cls, id, payload);
+    const packet = isAsbin
+      ? window.GpsdoStream.buildAsbinPacket(cls, id, payload)
+      : window.GpsdoStream.buildCasicPacket(cls, id, payload);
     return {
       ok: true,
       cls,
@@ -441,8 +594,8 @@
     const mode = elements.commandMode.value;
     const source = elements.commandInput.value.trim();
 
-    if (mode === "casic") {
-      const parsed = parseCasicHexInput(source);
+    if (mode === "casic" || mode === "asbin") {
+      const parsed = parseBinaryHexInput(mode, source);
       return { mode, ...parsed };
     }
 
@@ -477,6 +630,18 @@
       elements.modeStatus.textContent = "CASIC Hex";
       if (built.empty) {
         elements.previewText.textContent = "BA CE <len> <cls> <id> [payload] <ckSum>";
+      } else if (!built.ok) {
+        elements.previewText.textContent = built.error;
+        elements.previewText.classList.add("invalid");
+      } else {
+        elements.previewText.textContent = built.preview;
+      }
+    } else if (mode === "asbin") {
+      elements.commandLabel.textContent = "ASBIN class, ID & payload hex bytes";
+      elements.commandInput.placeholder = "Example: 0A 04  or  06 0C  or  06 01 F0 00 01";
+      elements.modeStatus.textContent = "ASBIN Hex";
+      if (built.empty) {
+        elements.previewText.textContent = "F1 D9 <cls> <id> <len> [payload] <ckA> <ckB>";
       } else if (!built.ok) {
         elements.previewText.textContent = built.error;
         elements.previewText.classList.add("invalid");
@@ -584,6 +749,15 @@
           `${msgName} (${hexByte(built.cls)}:${hexByte(built.id)}) len=${built.packet.length - 10}`,
           built.preview
         );
+      } else if (built.mode === "asbin") {
+        await window.gpsdoSerialWriteBytes(built.packet);
+        const msgName = describeBinaryMessage("ASBIN", built.cls, built.id);
+        pushEntry(
+          "binary",
+          "TX-ASBIN",
+          `${msgName} (${hexByte(built.cls)}:${hexByte(built.id)}) len=${built.payloadLength}`,
+          built.preview
+        );
       } else {
         await window.gpsdoSerialWrite(built.text);
         const isPgdos = built.text.startsWith("$PGDOS");
@@ -608,6 +782,12 @@
     updatePreview();
   }
 
+  function loadAsbinMonVerCommand() {
+    elements.commandMode.value = "asbin";
+    elements.commandInput.value = "0A 04";
+    updatePreview();
+  }
+
   elements.sendBtn.addEventListener("click", sendCommand);
   elements.commandInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !elements.sendBtn.disabled) {
@@ -617,6 +797,7 @@
   });
   elements.loadHotStartBtn.addEventListener("click", loadHotStartCommand);
   elements.loadPollPrtBtn.addEventListener("click", loadPollPrtCommand);
+  elements.loadAsbinMonVerBtn?.addEventListener("click", loadAsbinMonVerCommand);
   elements.clearLogBtn.addEventListener("click", () => {
     if (state.logFlushTimer !== null) {
       window.clearTimeout(state.logFlushTimer);
@@ -710,7 +891,12 @@
     if (dir === "TX-ATGM" || dir === "TX-BIN") {
       dir = hex ? "TX-CASIC" : "TX";
     }
-    const isBin = dir.includes("CASIC") || dir.includes("UBX") || dir.includes("BIN") || Boolean(hex);
+    const isBin =
+      dir.includes("CASIC") ||
+      dir.includes("UBX") ||
+      dir.includes("ASBIN") ||
+      dir.includes("BIN") ||
+      Boolean(hex);
     const kind = isBin ? "binary" : (text && String(text).startsWith("$PGDOS") ? "pgdos" : "nmea");
     pushEntry(kind, dir, text, hex);
     setTxStatus(nowText(), "pass");

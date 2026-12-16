@@ -5,6 +5,8 @@
   const CASIC_SYNC_2 = 0xce;
   const UBX_SYNC_1 = 0xb5;
   const UBX_SYNC_2 = 0x62;
+  const ASBIN_SYNC_1 = 0xf1;
+  const ASBIN_SYNC_2 = 0xd9;
   const MAX_BINARY_PAYLOAD = 2048;
   const MAX_TEXT_LINE_BYTES = 1024;
 
@@ -78,6 +80,24 @@
     packet[ckPos + 1] = (ck >>> 8) & 0xff;
     packet[ckPos + 2] = (ck >>> 16) & 0xff;
     packet[ckPos + 3] = (ck >>> 24) & 0xff;
+    return packet;
+  }
+
+  function buildAsbinPacket(cls, id, payloadInput) {
+    const src = payloadInput instanceof Uint8Array ? payloadInput : new Uint8Array(payloadInput || []);
+    const len = src.length & 0xffff;
+    const packet = new Uint8Array(6 + len + 2);
+    packet[0] = ASBIN_SYNC_1;
+    packet[1] = ASBIN_SYNC_2;
+    packet[2] = cls & 0xff;
+    packet[3] = id & 0xff;
+    packet[4] = len & 0xff;
+    packet[5] = (len >> 8) & 0xff;
+    packet.set(src.subarray(0, len), 6);
+
+    const ck = computeUbxChecksum(packet, len);
+    packet[6 + len] = ck.ckA;
+    packet[6 + len + 1] = ck.ckB;
     return packet;
   }
 
@@ -243,7 +263,7 @@
       return "ok";
     }
 
-    function tryParseUbxAtStart() {
+    function tryParseFletcherFrameAtStart(protocol) {
       const rem = remainingLength();
       if (rem < 6) {
         return "need-more";
@@ -255,7 +275,7 @@
       if (length > MAX_BINARY_PAYLOAD) {
         const rawHdr = queue.slice(queuePos, queuePos + 6);
         onBinaryFrame({
-          protocol: "UBX",
+          protocol,
           ok: false,
           reason: "length",
           cls,
@@ -284,7 +304,7 @@
 
       if (expected.ckA !== actualCkA || expected.ckB !== actualCkB) {
         onBinaryFrame({
-          protocol: "UBX",
+          protocol,
           ok: false,
           reason: "checksum",
           cls,
@@ -301,7 +321,7 @@
       }
 
       onBinaryFrame({
-        protocol: "UBX",
+        protocol,
         ok: true,
         reason: "ok",
         cls,
@@ -355,7 +375,29 @@
           }
           if (queue[queuePos + 1] === UBX_SYNC_2) {
             flushTextBuffer();
-            const status = tryParseUbxAtStart();
+            const status = tryParseFletcherFrameAtStart("UBX");
+            if (status === "need-more") {
+              if (isFinal) {
+                consumeQueue(rem);
+              }
+              break;
+            }
+            continue;
+          }
+        }
+
+        if (b0 === ASBIN_SYNC_1) {
+          if (rem === 1) {
+            if (isFinal) {
+              textBytes.push(b0);
+              consumeQueue(1);
+              continue;
+            }
+            break;
+          }
+          if (queue[queuePos + 1] === ASBIN_SYNC_2) {
+            flushTextBuffer();
+            const status = tryParseFletcherFrameAtStart("ASBIN");
             if (status === "need-more") {
               if (isFinal) {
                 consumeQueue(rem);
@@ -417,13 +459,17 @@
     CASIC_SYNC_2,
     UBX_SYNC_1,
     UBX_SYNC_2,
+    ASBIN_SYNC_1,
+    ASBIN_SYNC_2,
     hexByte,
     hexWord32,
     nmeaChecksum,
     buildNmeaCommand,
     computeCasicChecksum,
     computeUbxChecksum,
+    computeAsbinChecksum: computeUbxChecksum,
     buildCasicPacket,
+    buildAsbinPacket,
     formatHexBytes,
     createStreamParser
   };

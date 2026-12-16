@@ -808,6 +808,10 @@ button.meta-link-btn:hover:not(:disabled) {
   background: #f2fbf9;
 }
 
+.msg-item.unsupported {
+  opacity: 0.65;
+}
+
 .msg-item-toggle {
   display: flex;
   flex-direction: column;
@@ -1532,3 +1536,112 @@ button.meta-link-btn:hover:not(:disabled) {
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
+
+.asbin-band-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.asbin-band-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-strong);
+}
+
+.asbin-band-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.asbin-band-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.asbin-mask-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.asbin-mask-row .field {
+  flex: 1;
+  min-width: 180px;
+}
+
+.asbin-mask-row input {
+  font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.asbin-subgrid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.asbin-inf-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-strong);
+}
+
+.asbin-inf-masks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.asbin-proto-box {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-strong);
+}
+
+.asbin-proto-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.asbin-proto-col-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.asbin-timing-split {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 680px) {
+  .asbin-band-grid,
+  .asbin-subgrid-3,
+  .asbin-proto-box {
+    grid-template-columns: 1fr;
+  }
+}
+

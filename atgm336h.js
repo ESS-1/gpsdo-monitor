@@ -2,6 +2,7 @@
   "use strict";
 
   const C = window.CasicProtocol;
+  const G = window.GnssTracker;
   const S = window.GpsdoStream;
 
   const elements = {
@@ -117,7 +118,7 @@
     timingMsgDetail: document.getElementById("atgmTimingMsgDetail")
   };
 
-  const tracker = C.sharedTracker || C.createGnssTracker();
+  const tracker = G.sharedTracker || G.createGnssTracker();
   const msgRowsByKey = new Map();
 
   const state = {
@@ -1006,7 +1007,7 @@
     // Version, Antenna, Uptime & Fix
     const baseVersion = resolveModuleVersionLabel(snap);
     elements.versionValue.textContent = baseVersion;
-    const fixLabel = C.formatFixQualityLabel(snap.fix, snap.navStatus);
+    const fixLabel = G.formatFixQualityLabel(snap.fix, snap.navStatus);
     if (snap.fix.lat !== null && snap.fix.lon !== null) {
       const altText = snap.fix.alt !== null ? ` · ${snap.fix.alt.toFixed(1)} m` : "";
       const hdopText = snap.fix.hdop !== null ? ` · HDOP ${snap.fix.hdop.toFixed(1)}` : "";
@@ -1252,12 +1253,12 @@
         elements.uptimeValue.textContent = formatDurationMs(runTime.ms);
         const secText = `${Math.floor(runTime.ms / 1000)} s`;
         if (navStatus.hasData) {
-          const posLabel = C.formatFixQualityLabel(null, navStatus);
+          const posLabel = G.formatFixQualityLabel(null, navStatus);
           const velText = navStatus.velValid > 0 ? `Vel:${navStatus.velValid}` : "NoVel";
           elements.uptimeDetail.textContent =
             `${secText} · ${posLabel}/${velText} @ ${navStatus.fixIntervalMs} ms${statusActive ? "" : " · stale"}`;
         } else if (snap.fix && snap.fix.hasData) {
-          const fixLabel = C.formatFixQualityLabel(snap.fix);
+          const fixLabel = G.formatFixQualityLabel(snap.fix);
           const src = snap.fix.source || "NMEA";
           elements.uptimeDetail.textContent =
             `${secText} · ${fixLabel} (${src})${snap.fix.active ? "" : " · stale"}`;
@@ -1265,7 +1266,7 @@
           elements.uptimeDetail.textContent = `${secText} · waiting for NMEA/01:00 fix`;
         }
       } else if (snap.fix && snap.fix.hasData) {
-        elements.uptimeValue.textContent = C.formatFixQualityLabel(snap.fix);
+        elements.uptimeValue.textContent = G.formatFixQualityLabel(snap.fix);
         elements.uptimeDetail.textContent =
           `${snap.fix.source || "NMEA"} · enable binary for runTime`;
       } else {
