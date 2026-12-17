@@ -132,14 +132,20 @@
   }
 
   function readNavsatMask() {
-    let mask = 0;
+    let cbMask = 0;
+    let knownMask = 0;
     document.querySelectorAll("[data-asbin-band]").forEach((cb) => {
+      const bit = Number(cb.dataset.asbinBand);
+      if (!Number.isFinite(bit)) return;
+      knownMask = (knownMask | bit) >>> 0;
       if (cb.checked) {
-        const bit = Number(cb.dataset.asbinBand);
-        if (Number.isFinite(bit)) mask = (mask | bit) >>> 0;
+        cbMask = (cbMask | bit) >>> 0;
       }
     });
-    return mask >>> 0;
+    const hexRaw = String(byId("allystarNavsatMaskHex")?.value || "").trim();
+    const parsedHex = hexRaw ? parseInt(hexRaw, 16) : 0;
+    const extraBits = Number.isFinite(parsedHex) ? ((parsedHex >>> 0) & (~knownMask >>> 0)) >>> 0 : 0;
+    return (cbMask | extraBits) >>> 0;
   }
 
   function readMsgMapFromGrid(grid, map) {
@@ -466,12 +472,12 @@
 
     if (profile.pps && typeof profile.pps === "object") {
       applyNum("pps", "allystarPpsPeriodUs", profile.pps.periodUs, 1000, 10000000, true);
-      applyNum("pps", "allystarPpsWidthUs", profile.pps.widthUs, 0, 10000000, true);
-      applyNum("pps", "allystarPpsDutyPct", profile.pps.dutyPct, 0, 99.9999, false);
       const periodUs = Math.max(1000, Math.min(10000000, Math.round(readFloat("allystarPpsPeriodUs", 1000000))));
+      applyNum("pps", "allystarPpsWidthUs", profile.pps.widthUs, 0, periodUs - 1, true);
+      applyNum("pps", "allystarPpsDutyPct", profile.pps.dutyPct, 0, 99.9999, false);
       if (profile.pps.widthUs === undefined && profile.pps.dutyPct !== undefined) {
         const duty = Math.max(0, Math.min(99.9999, readFloat("allystarPpsDutyPct", 10)));
-        const derivedWidth = Math.round((periodUs * duty) / 100);
+        const derivedWidth = Math.max(0, Math.min(periodUs - 1, Math.round((periodUs * duty) / 100)));
         applyNum("pps", "allystarPpsWidthUs", derivedWidth, 0, periodUs - 1, true);
       } else if (profile.pps.dutyPct === undefined && (profile.pps.widthUs !== undefined || profile.pps.periodUs !== undefined)) {
         const width = Math.max(0, Math.min(periodUs - 1, Math.round(readFloat("allystarPpsWidthUs", 100000))));

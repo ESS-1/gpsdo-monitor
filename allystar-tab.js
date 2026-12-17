@@ -4,6 +4,7 @@
   const A = window.AllystarProtocol;
   const G = window.GnssTracker;
   const S = window.GpsdoStream;
+  const UI_PREFS_STORAGE_KEY = "gpsdoAllystarUiPrefs";
 
   const elements = {
     genSelect: document.getElementById("allystarGenSelect"),
@@ -325,14 +326,21 @@
       elements.pollClockBtn,
       elements.pollSvinBtn,
       elements.applyNavsatBtn,
+      elements.presetSingleBandBtn,
+      elements.presetDualBandBtn,
       elements.applyPrtBtn,
       elements.pollPrtBtn,
       elements.applyPrtAdvBtn,
       elements.applyMsgBtn,
+      elements.presetGpsdoMsgBtn,
+      elements.presetDiagMsgBtn,
+      elements.presetNavFullMsgBtn,
       elements.applyRateBtn,
       elements.applyFiltersBtn,
       elements.applyEnvNmeaBtn,
       elements.applyPpsBtn,
+      elements.presetPps100msBtn,
+      elements.presetPps500msBtn,
       elements.applySurveyBtn,
       elements.applyFixedEcefBtn,
       elements.fillCurrentEcefBtn,
@@ -524,15 +532,34 @@
     if (except !== "factory") resetFactoryArm();
   }
 
-  function getNavsatMaskFromUi() {
-    let mask = 0;
+  function getNavsatCheckboxBits() {
+    let cbBits = 0;
+    let knownMask = 0;
     document.querySelectorAll("[data-asbin-band]").forEach((cb) => {
-      if (cb.checked) {
-        const bit = Number(cb.dataset.asbinBand);
-        if (Number.isFinite(bit)) mask = (mask | bit) >>> 0;
+      const bit = Number(cb.dataset.asbinBand);
+      if (Number.isFinite(bit)) {
+        knownMask = (knownMask | bit) >>> 0;
+        if (cb.checked) cbBits = (cbBits | bit) >>> 0;
       }
     });
-    return mask >>> 0;
+    return { cbBits: cbBits >>> 0, knownMask: knownMask >>> 0 };
+  }
+
+  function parseNavsatHexInput() {
+    if (!elements.navsatMaskHex) return null;
+    const raw = elements.navsatMaskHex.value.trim();
+    if (!raw || !/^(?:0x)?[0-9a-fA-F]+$/i.test(raw)) return null;
+    const parsed = parseInt(raw, 16);
+    return Number.isFinite(parsed) ? (parsed >>> 0) : null;
+  }
+
+  function getNavsatMaskFromUi() {
+    const { cbBits, knownMask } = getNavsatCheckboxBits();
+    const parsed = parseNavsatHexInput();
+    if (parsed !== null) {
+      return ((parsed & ~knownMask) | cbBits) >>> 0;
+    }
+    return cbBits >>> 0;
   }
 
   function setNavsatMaskToUi(mask, fromModule) {
@@ -561,8 +588,8 @@
   function syncNavsatCheckboxesFromHex() {
     if (!elements.navsatMaskHex) return;
     const raw = elements.navsatMaskHex.value.trim();
-    if (!raw) return;
-    const parsed = /^0x/i.test(raw) ? parseInt(raw, 16) : parseInt(raw, 16);
+    if (!raw || !/^(?:0x)?[0-9a-fA-F]+$/i.test(raw)) return;
+    const parsed = parseInt(raw, 16);
     if (!Number.isFinite(parsed)) return;
     const m = parsed >>> 0;
     document.querySelectorAll("[data-asbin-band]").forEach((cb) => {
@@ -917,21 +944,21 @@
 
   function applyCfgElevToUi(elev) {
     state.cfgElev = elev;
-    if (elements.elevTrk) elements.elevTrk.value = String(Number(elev.trkDeg.toFixed(2)));
-    if (elements.elevNav) elements.elevNav.value = String(Number(elev.naviDeg.toFixed(2)));
+    if (elements.elevTrk && Number.isFinite(elev.trkDeg)) elements.elevTrk.value = String(Number(elev.trkDeg.toFixed(2)));
+    if (elements.elevNav && Number.isFinite(elev.naviDeg)) elements.elevNav.value = String(Number(elev.naviDeg.toFixed(2)));
     window.allystarProfileClearCardMarks?.("filters");
   }
 
   function applyCfgDopToUi(dop) {
     state.cfgDop = dop;
-    if (elements.pdopMax) elements.pdopMax.value = String(Number(dop.pDop.toFixed(2)));
-    if (elements.tdopMax) elements.tdopMax.value = String(Number(dop.tDop.toFixed(2)));
+    if (elements.pdopMax && Number.isFinite(dop.pDop)) elements.pdopMax.value = String(Number(dop.pDop.toFixed(2)));
+    if (elements.tdopMax && Number.isFinite(dop.tDop)) elements.tdopMax.value = String(Number(dop.tDop.toFixed(2)));
     window.allystarProfileClearCardMarks?.("filters");
   }
 
   function applyCfgSpdholdToUi(spd) {
     state.cfgSpdhold = spd;
-    if (elements.spdHoldMs) elements.spdHoldMs.value = String(Number(spd.thresholdMS.toFixed(3)));
+    if (elements.spdHoldMs && Number.isFinite(spd.thresholdMS)) elements.spdHoldMs.value = String(Number(spd.thresholdMS.toFixed(3)));
     updateSpdHoldReadout();
     window.allystarProfileClearCardMarks?.("filters");
   }
@@ -986,17 +1013,17 @@
 
   function applyCfgFixedEcefToUi(ecef) {
     state.cfgFixedEcef = ecef;
-    if (elements.fixedX) elements.fixedX.value = String(Number(ecef.xM.toFixed(3)));
-    if (elements.fixedY) elements.fixedY.value = String(Number(ecef.yM.toFixed(3)));
-    if (elements.fixedZ) elements.fixedZ.value = String(Number(ecef.zM.toFixed(3)));
+    if (elements.fixedX && Number.isFinite(ecef.xM)) elements.fixedX.value = String(Number(ecef.xM.toFixed(3)));
+    if (elements.fixedY && Number.isFinite(ecef.yM)) elements.fixedY.value = String(Number(ecef.yM.toFixed(3)));
+    if (elements.fixedZ && Number.isFinite(ecef.zM)) elements.fixedZ.value = String(Number(ecef.zM.toFixed(3)));
     window.allystarProfileClearCardMarks?.("timing");
   }
 
   function applyCfgFixedLlaToUi(lla) {
     state.cfgFixedLla = lla;
-    if (elements.fixedLat) elements.fixedLat.value = String(Number(lla.latDeg.toFixed(7)));
-    if (elements.fixedLon) elements.fixedLon.value = String(Number(lla.lonDeg.toFixed(7)));
-    if (elements.fixedAlt) elements.fixedAlt.value = String(Number(lla.altM.toFixed(3)));
+    if (elements.fixedLat && Number.isFinite(lla.latDeg)) elements.fixedLat.value = String(Number(lla.latDeg.toFixed(7)));
+    if (elements.fixedLon && Number.isFinite(lla.lonDeg)) elements.fixedLon.value = String(Number(lla.lonDeg.toFixed(7)));
+    if (elements.fixedAlt && Number.isFinite(lla.altM)) elements.fixedAlt.value = String(Number(lla.altM.toFixed(3)));
     if (lla.format) setSelectValue(elements.fixedLlaFormat, lla.format);
     window.allystarProfileClearCardMarks?.("timing");
   }
@@ -1032,34 +1059,38 @@
     const okList = [];
     const nakList = [];
     const skippedList = [];
-    const timeoutList = [];
+    const skippedNoReplyList = [];
+    const coreTimeoutList = [];
+    const optTimeoutList = [];
     const timedOutCodes = [];
 
     const mainPolls = [
       { pkt: A.encodeMonVerPoll(), cls: A.CLASS_MON, id: 0x04, code: "0A:04", type: "MON-VER", name: "MON-VER", timeout: 2200 },
       { pkt: A.encodeCfgPrtPoll(clampInt(elements.prtPortId?.value, 0, 4, 0)), cls: A.CLASS_CFG, id: 0x00, code: "06:00", type: "CFG-PRT", name: "CFG-PRT", timeout: 2200 },
       { pkt: A.encodeCfgNavsatPoll(), cls: A.CLASS_CFG, id: 0x0c, code: "06:0C", type: "CFG-NAVSAT", name: "CFG-NAVSAT", timeout: 2200 },
-      { pkt: A.encodeCfgRatePoll(), cls: A.CLASS_CFG, id: 0x04, code: "06:04", type: "CFG-RATE", name: "CFG-RATE", timeout: 2200 },
+      { pkt: A.encodeCfgRatePoll(), cls: A.CLASS_CFG, id: 0x04, code: "06:04", type: "CFG-RATE", name: "CFG-RATE", timeout: 2200, optional: true },
       { pkt: A.encodeCfgPpsPoll(), cls: A.CLASS_CFG, id: 0x07, code: "06:07", type: "CFG-PPS", name: "CFG-PPS", timeout: 2200 },
       { pkt: A.encodeCfgElevPoll(), cls: A.CLASS_CFG, id: 0x0b, code: "06:0B", type: "CFG-ELEV", name: "CFG-ELEV", timeout: 2000 },
       { pkt: A.encodeCfgDopPoll(), cls: A.CLASS_CFG, id: 0x0a, code: "06:0A", type: "CFG-DOP", name: "CFG-DOP", timeout: 2000 },
       { pkt: A.encodeCfgSpdholdPoll(), cls: A.CLASS_CFG, id: 0x0f, code: "06:0F", type: "CFG-SPDHOLD", name: "CFG-SPDHOLD", timeout: 2000 },
-      { pkt: A.encodeCfgHeightPoll(), cls: A.CLASS_CFG, id: 0x0d, code: "06:0D", type: "CFG-HEIGHT", name: "CFG-HEIGHT", timeout: 2000 },
-      { pkt: A.encodeCfgSbasPoll(), cls: A.CLASS_CFG, id: 0x0e, code: "06:0E", type: "CFG-SBAS", name: "CFG-SBAS", timeout: 2000 },
-      { pkt: A.encodeCfgNmeaverPoll(), cls: A.CLASS_CFG, id: 0x43, code: "06:43", type: "CFG-NMEAVER", name: "CFG-NMEAVER", timeout: 1800 },
-      { pkt: A.encodeCfgNmeaPoll(), cls: A.CLASS_CFG, id: 0x08, code: "06:08", type: "CFG-NMEA", name: "CFG-NMEA", timeout: 1800 },
-      { pkt: A.encodeCfgSurveyPoll(), cls: A.CLASS_CFG, id: 0x12, code: "06:12", type: "CFG-SURVEY", name: "CFG-SURVEY", timeout: 2000 },
-      { pkt: A.encodeCfgFixedEcefPoll(), cls: A.CLASS_CFG, id: 0x14, code: "06:14", type: "CFG-FIXEDECEF", name: "CFG-FIXEDECEF", timeout: 2000 },
-      { pkt: A.encodeCfgFixedLlaPoll(), cls: A.CLASS_CFG, id: 0x13, code: "06:13", type: "CFG-FIXEDLLA", name: "CFG-FIXEDLLA", timeout: 2000 },
-      { pkt: A.encodeCfgInfPoll(clampInt(elements.infProto?.value, 0, 1, 0)), cls: A.CLASS_CFG, id: 0x02, code: "06:02", type: "CFG-INF", name: "CFG-INF", timeout: 1800 }
+      { pkt: A.encodeCfgHeightPoll(), cls: A.CLASS_CFG, id: 0x0d, code: "06:0D", type: "CFG-HEIGHT", name: "CFG-HEIGHT", timeout: 2000, optional: true },
+      { pkt: A.encodeCfgSbasPoll(), cls: A.CLASS_CFG, id: 0x0e, code: "06:0E", type: "CFG-SBAS", name: "CFG-SBAS", timeout: 2000, optional: true },
+      { pkt: A.encodeCfgNmeaverPoll(), cls: A.CLASS_CFG, id: 0x43, code: "06:43", type: "CFG-NMEAVER", name: "CFG-NMEAVER", timeout: 1800, optional: true },
+      { pkt: A.encodeCfgNmeaPoll(), cls: A.CLASS_CFG, id: 0x08, code: "06:08", type: "CFG-NMEA", name: "CFG-NMEA", timeout: 1800, optional: true },
+      { pkt: A.encodeCfgSurveyPoll(), cls: A.CLASS_CFG, id: 0x12, code: "06:12", type: "CFG-SURVEY", name: "CFG-SURVEY", timeout: 2000, optional: true },
+      { pkt: A.encodeCfgFixedEcefPoll(), cls: A.CLASS_CFG, id: 0x14, code: "06:14", type: "CFG-FIXEDECEF", name: "CFG-FIXEDECEF", timeout: 2000, optional: true },
+      { pkt: A.encodeCfgFixedLlaPoll(), cls: A.CLASS_CFG, id: 0x13, code: "06:13", type: "CFG-FIXEDLLA", name: "CFG-FIXEDLLA", timeout: 2000, optional: true },
+      { pkt: A.encodeCfgInfPoll(clampInt(elements.infProto?.value, 0, 1, 0)), cls: A.CLASS_CFG, id: 0x02, code: "06:02", type: "CFG-INF", name: "CFG-INF", timeout: 1800, optional: true }
     ];
 
     const allMsgs = [...A.ALLYSTAR_NAV_MESSAGES, ...A.ALLYSTAR_NMEA_MESSAGES];
-    const totalSteps = mainPolls.length + 1;
+    const queryableMain = mainPolls.filter((item) => !state.unsupportedCfg.has(item.code) && !state.noReplyCfg.has(item.code));
+    const totalSteps = queryableMain.length + 1;
 
     try {
       let consecutiveMisses = 0;
       let abortedEarly = false;
+      let stepIdx = 0;
 
       for (let i = 0; i < mainPolls.length; i += 1) {
         if (!op.isCurrent()) return;
@@ -1068,7 +1099,12 @@
           skippedList.push(item.name);
           continue;
         }
-        op.setStatus(`Polling ${i + 1}/${totalSteps}...`, "neutral", `Querying ${item.name} (${item.code})`);
+        if (state.noReplyCfg.has(item.code)) {
+          skippedNoReplyList.push(item.name);
+          continue;
+        }
+        stepIdx += 1;
+        op.setStatus(`Polling ${stepIdx}/${totalSteps}...`, "neutral", `Querying ${item.name} (${item.code})`);
         const res = await sendAsbinPollWaitAck(item.pkt, item.cls, item.id, item.type, `${item.name} poll`, item.timeout);
         if (!op.isCurrent()) return;
         if (res.status === "tx_error") {
@@ -1085,8 +1121,12 @@
           nakList.push(item.name);
           consecutiveMisses = 0;
         } else {
-          timeoutList.push(item.name);
-          timedOutCodes.push(item.code);
+          if (item.optional) {
+            optTimeoutList.push(item.name);
+            timedOutCodes.push(item.code);
+          } else {
+            coreTimeoutList.push(item.name);
+          }
           consecutiveMisses += 1;
           const hasAnyAsbin = (window.gpsdoGetStats?.()?.binarySummary?.asbinValid || 0) > 0;
           if (i >= 2 && okList.length === 0 && nakList.length === 0 && consecutiveMisses >= 3 && !hasAnyAsbin) {
@@ -1125,6 +1165,7 @@
               msgTimeouts = 0;
             } else if (res.acked === false) {
               state.unsupportedCfgMsg.add(msg.key);
+              setMsgRowRate(msg.key, 0);
               msgNak += 1;
               msgTimeouts = 0;
             } else {
@@ -1140,10 +1181,16 @@
           } else if (msgNak > 0) {
             nakList.push("CFG-MSG");
           } else {
-            timeoutList.push("CFG-MSG");
+            coreTimeoutList.push("CFG-MSG");
           }
         } else if (skippedMsgs > 0) {
           skippedList.push("CFG-MSG");
+        }
+      }
+
+      if (!abortedEarly && okList.length > 0) {
+        for (const c of timedOutCodes) {
+          state.noReplyCfg.add(c);
         }
       }
 
@@ -1151,7 +1198,13 @@
       if (okList.length > 0) parts.push(`OK: ${okList.join(", ")}`);
       if (nakList.length > 0) parts.push(`NAK: ${nakList.join(", ")}`);
       if (skippedList.length > 0) parts.push(`Unsupported (cached): ${skippedList.join(", ")}`);
-      if (timeoutList.length > 0 && !abortedEarly) parts.push(`Timeout: ${timeoutList.join(", ")}`);
+      const noReplyOpt = [...skippedNoReplyList, ...optTimeoutList];
+      if (noReplyOpt.length > 0 && !abortedEarly) {
+        parts.push(`Not in FW (optional): ${noReplyOpt.join(", ")}`);
+      }
+      if (coreTimeoutList.length > 0 && !abortedEarly) {
+        parts.push(`Timeout: ${coreTimeoutList.join(", ")}`);
+      }
 
       if (abortedEarly) {
         op.setStatus(
@@ -1159,7 +1212,7 @@
           "fail",
           "No Allystar ASBIN (0xF1 0xD9) responses — verify baud rate (115200 default) or module type"
         );
-      } else if (okList.length > 0 && nakList.length === 0 && timeoutList.length === 0) {
+      } else if (okList.length > 0 && nakList.length === 0 && coreTimeoutList.length === 0) {
         op.setStatus("Settings read", "pass", parts.join(" · "));
       } else if (okList.length > 0) {
         op.setStatus(
@@ -1169,11 +1222,6 @@
         );
       } else {
         op.setStatus("Read failed", "fail", parts.join(" · ") || "Module did not accept ASBIN CFG polls");
-      }
-      if (!abortedEarly && okList.length > 0) {
-        for (const c of timedOutCodes) {
-          state.noReplyCfg.add(c);
-        }
       }
       updateUnsupportedMsgUi();
       updateFirmwareCapabilityHints();
@@ -1190,6 +1238,7 @@
   async function applyAndVerify(cardKey, label, cls, id, expectedType, setPacket, pollPacket, timeoutMs, opts) {
     if (!isConnected()) return false;
     resetAllSafetyArms();
+    state.readingSettings = false;
     const op = beginOperation(cardKey);
     const code = `${S.hexByte(cls)}:${S.hexByte(id)}`;
     try {
@@ -1220,18 +1269,23 @@
         } else {
           op.setStatus("Sent (no ACK)", "warn", `${label} transmitted; no ACK-ACK within timeout`);
         }
-        return true;
+        return false;
       }
       state.unsupportedCfg.delete(code);
       state.noReplyCfg.delete(code);
       if (pollPacket && expectedType) {
         const pollRes = await sendAsbinPollWaitAck(pollPacket, cls, id, expectedType, `${label} verify`, 1800);
         if (!op.isCurrent()) return false;
-        op.setStatus(
-          pollRes.dataReceived ? "Applied" : "ACK OK",
-          "pass",
-          pollRes.dataReceived ? `${label} ACK-ACK + readback verified` : `${label} ACK-ACK verified`
-        );
+        if (pollRes.dataReceived) {
+          const v = typeof opts?.verify === "function" ? opts.verify(pollRes.decoded?.data, pollRes.decoded) : null;
+          if (v && v.ok === false) {
+            op.setStatus(v.label || "Mismatch", v.tone || "warn", v.detail || `${label} readback differed from requested value`);
+          } else {
+            op.setStatus("Applied", "pass", v?.detail || `${label} ACK-ACK + readback verified`);
+          }
+        } else {
+          op.setStatus("ACK OK", "pass", `${label} ACK-ACK verified (no readback)`);
+        }
       } else {
         op.setStatus("Applied", "pass", `${label} ACK-ACK verified`);
       }
@@ -1261,6 +1315,7 @@
     }
 
     resetAllSafetyArms();
+    state.readingSettings = false;
     const op = beginOperation("header");
     try {
       op.setStatus(`${name}...`, "neutral", "Sending CFG-CFG (06:09)...");
@@ -1268,6 +1323,12 @@
       const res = await sendAsbinSetWaitAck(pkt, A.CLASS_CFG, 0x09, `CFG-CFG ${name}`, 3500);
       if (!op.isCurrent()) return;
       if (res.acked === true) {
+        if (action === A.CFG_CFG_ACTION.LOAD) {
+          op.setStatus("NVRAM loaded", "pass", "CFG-CFG Load (06:09) ACK — reading restored settings");
+          op.finish();
+          await readAllSettings();
+          return;
+        }
         op.setStatus(`${name} OK`, "pass", `CFG-CFG ${name} (mask 0x2F) ACK-ACK`);
       } else if (res.acked === false) {
         op.setStatus("NAK", "fail", `CFG-CFG ${name} rejected by module`);
@@ -1284,6 +1345,7 @@
   async function applyCfgMsgBatch() {
     if (!isConnected()) return;
     resetAllSafetyArms();
+    state.readingSettings = false;
     const op = beginOperation("msg");
     const allMsgs = [...A.ALLYSTAR_NAV_MESSAGES, ...A.ALLYSTAR_NMEA_MESSAGES];
     let ackCount = 0;
@@ -1317,6 +1379,7 @@
         } else if (res.acked === false) {
           nakCount += 1;
           state.unsupportedCfgMsg.add(msg.key);
+          setMsgRowRate(msg.key, 0);
         } else {
           missCount += 1;
         }
@@ -1349,6 +1412,7 @@
   async function applyFiltersBatch() {
     if (!isConnected()) return;
     resetAllSafetyArms();
+    state.readingSettings = false;
     const op = beginOperation("filters");
     const trkDeg = clampNum(elements.elevTrk?.value, -15, 89, 5);
     const naviDeg = clampNum(elements.elevNav?.value, -15, 89, trkDeg);
@@ -1358,11 +1422,33 @@
     const spdCmS = Math.round(spdMs * 100);
 
     const steps = [
-      { id: 0x0b, name: "CFG-ELEV", type: "CFG-ELEV", pkt: A.encodeCfgElevSet({ trkDeg, naviDeg }), poll: A.encodeCfgElevPoll() },
-      { id: 0x0a, name: "CFG-DOP", type: "CFG-DOP", pkt: A.encodeCfgDopSet({ pDop, tDop }), poll: A.encodeCfgDopPoll() },
-      { id: 0x0f, name: "CFG-SPDHOLD", type: "CFG-SPDHOLD", pkt: A.encodeCfgSpdholdSet(spdCmS), poll: A.encodeCfgSpdholdPoll() }
+      {
+        id: 0x0b,
+        name: "CFG-ELEV",
+        type: "CFG-ELEV",
+        pkt: A.encodeCfgElevSet({ trkDeg, naviDeg }),
+        poll: A.encodeCfgElevPoll(),
+        verify: (d) => Math.abs((d?.trkDeg ?? 0) - trkDeg) < 0.2 && Math.abs((d?.naviDeg ?? 0) - naviDeg) < 0.2
+      },
+      {
+        id: 0x0a,
+        name: "CFG-DOP",
+        type: "CFG-DOP",
+        pkt: A.encodeCfgDopSet({ pDop, tDop }),
+        poll: A.encodeCfgDopPoll(),
+        verify: (d) => Math.abs((d?.pDop ?? 0) - pDop) < 0.05 && Math.abs((d?.tDop ?? 0) - tDop) < 0.05
+      },
+      {
+        id: 0x0f,
+        name: "CFG-SPDHOLD",
+        type: "CFG-SPDHOLD",
+        pkt: A.encodeCfgSpdholdSet(spdCmS),
+        poll: A.encodeCfgSpdholdPoll(),
+        verify: (d) => (d?.thresholdCmS ?? -1) === spdCmS
+      }
     ];
     let ok = 0;
+    let verifiedCount = 0;
     const issues = [];
 
     try {
@@ -1374,15 +1460,29 @@
         if (res.status === "tx_error") throw new Error(res.error || "Write error");
         if (res.acked === true) {
           ok += 1;
-          await sendAsbinPollWaitAck(step.poll, A.CLASS_CFG, step.id, step.type, `${step.name} verify`, 1400);
+          const pollRes = await sendAsbinPollWaitAck(step.poll, A.CLASS_CFG, step.id, step.type, `${step.name} verify`, 1400);
+          if (!op.isCurrent()) return;
+          if (pollRes.dataReceived) {
+            if (step.verify(pollRes.decoded?.data)) {
+              verifiedCount += 1;
+            } else {
+              issues.push(`${step.name} readback mismatch`);
+            }
+          }
         } else if (res.acked === false) {
           issues.push(`${step.name} NAK`);
         } else {
           issues.push(`${step.name} no-ACK`);
         }
       }
-      if (ok === steps.length) {
-        op.setStatus("Applied", "pass", "CFG-ELEV, CFG-DOP & CFG-SPDHOLD updated");
+      if (ok === steps.length && issues.length === 0) {
+        op.setStatus(
+          "Applied",
+          "pass",
+          verifiedCount === steps.length
+            ? "CFG-ELEV, CFG-DOP & CFG-SPDHOLD ACK-ACK + readback verified"
+            : "CFG-ELEV, CFG-DOP & CFG-SPDHOLD updated"
+        );
       } else if (ok > 0) {
         op.setStatus("Partial", "warn", `${ok}/3 ACK (${issues.join(", ")})`);
       } else {
@@ -1399,6 +1499,7 @@
   async function applyEnvNmeaBatch() {
     if (!isConnected()) return;
     resetAllSafetyArms();
+    state.readingSettings = false;
     const op = beginOperation("env");
     const mode = clampInt(elements.heightMode?.value, 0, 2, 0);
     const minHeight = clampNum(elements.heightMin?.value, -10000, 100000, -1000);
@@ -1417,9 +1518,24 @@
         name: "CFG-HEIGHT",
         type: "CFG-HEIGHT",
         pkt: A.encodeCfgHeightSet({ variant: state.cfgHeight?.variant, mode, minHeight, maxHeight, fixedHeight }, heightBase),
-        poll: A.encodeCfgHeightPoll()
+        poll: A.encodeCfgHeightPoll(),
+        verify: (d) => {
+          if (!d) return false;
+          const rangeOk = Math.abs((d.minHeight ?? 0) - minHeight) <= 1.5 && Math.abs((d.maxHeight ?? 0) - maxHeight) <= 1.5;
+          if (d.variant === "full16") {
+            return rangeOk && d.mode === mode && Math.abs((d.fixedHeight ?? 0) - fixedHeight) <= 1.5;
+          }
+          return rangeOk;
+        }
       },
-      { id: 0x43, name: "CFG-NMEAVER", type: "CFG-NMEAVER", pkt: A.encodeCfgNmeaverSet(nmeaVer), poll: A.encodeCfgNmeaverPoll() }
+      {
+        id: 0x43,
+        name: "CFG-NMEAVER",
+        type: "CFG-NMEAVER",
+        pkt: A.encodeCfgNmeaverSet(nmeaVer),
+        poll: A.encodeCfgNmeaverPoll(),
+        verify: (d) => (d?.version ?? -1) === nmeaVer
+      }
     ];
     const sbasKnownUnavailable = state.cfgSbas === null && (state.noReplyCfg.has("06:0E") || state.unsupportedCfg.has("06:0E"));
     if (!sbasKnownUnavailable && (!state.cfgSbas?.empty || sbasMode !== 0 || maxSbas !== 0)) {
@@ -1428,7 +1544,8 @@
         name: "CFG-SBAS",
         type: "CFG-SBAS",
         pkt: A.encodeCfgSbasSet({ mode: sbasMode, maxSbas }, state.cfgSbas?.raw),
-        poll: A.encodeCfgSbasPoll()
+        poll: A.encodeCfgSbasPoll(),
+        verify: (d) => Boolean(d && (d.empty || (Boolean(d.mode) === Boolean(sbasMode) && d.maxSbas === maxSbas)))
       });
     }
     const cfgNmeaKnownUnavailable = state.cfgNmea === null && (state.noReplyCfg.has("06:08") || state.unsupportedCfg.has("06:08"));
@@ -1438,11 +1555,13 @@
         name: "CFG-NMEA",
         type: "CFG-NMEA",
         pkt: A.encodeCfgNmeaSet({ nmeaVersion: cfgNmeaVerByte, numSV: nmeaNumSv }, state.cfgNmea?.raw),
-        poll: A.encodeCfgNmeaPoll()
+        poll: A.encodeCfgNmeaPoll(),
+        verify: (d) => Boolean(d && d.nmeaVersion === cfgNmeaVerByte && d.numSV === nmeaNumSv)
       });
     }
 
     let ok = 0;
+    let verifiedCount = 0;
     const issues = [];
     try {
       for (const step of steps) {
@@ -1453,7 +1572,15 @@
         if (res.status === "tx_error") throw new Error(res.error || "Write error");
         if (res.acked === true) {
           ok += 1;
-          await sendAsbinPollWaitAck(step.poll, A.CLASS_CFG, step.id, step.type, `${step.name} verify`, 1400);
+          const pollRes = await sendAsbinPollWaitAck(step.poll, A.CLASS_CFG, step.id, step.type, `${step.name} verify`, 1400);
+          if (!op.isCurrent()) return;
+          if (pollRes.dataReceived) {
+            if (step.verify(pollRes.decoded?.data)) {
+              verifiedCount += 1;
+            } else {
+              issues.push(`${step.name} readback mismatch`);
+            }
+          }
         } else if (res.acked === false) {
           issues.push(`${step.name} NAK`);
         } else {
@@ -1463,8 +1590,12 @@
       if (ok > 0) {
         window.allystarProfileClearCardMarks?.("env");
       }
-      if (ok === steps.length) {
-        op.setStatus("Applied", "pass", `Updated ${ok} settings (${steps.map((s) => s.name).join(", ")})`);
+      if (ok === steps.length && issues.length === 0) {
+        op.setStatus(
+          "Applied",
+          "pass",
+          `Updated ${ok} settings (${steps.map((s) => s.name).join(", ")}${verifiedCount > 0 ? ", verified" : ""})`
+        );
       } else if (ok > 0) {
         op.setStatus("Partial", "warn", `${ok}/${steps.length} ACK (${issues.join(", ")})`);
       } else {
@@ -1602,6 +1733,7 @@
         if (m & A.NAVSAT_CONSTELLATIONS.GALILEO) active.push("GAL");
         if (m & A.NAVSAT_CONSTELLATIONS.QZSS) active.push("QZSS");
         if (m & A.NAVSAT_CONSTELLATIONS.SBAS) active.push("SBAS");
+        if (m & A.NAVSAT_CONSTELLATIONS.IRNSS) active.push("IRNSS");
         elements.constellationSummary.textContent = active.join(" + ") || "None";
         elements.constellationDetail.textContent = `Mask: 0x${(m >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
       } else {
@@ -1610,7 +1742,9 @@
           ["gps", "GPS"],
           ["bds", "BDS"],
           ["glonass", "GLONASS"],
-          ["galileo", "Galileo"]
+          ["galileo", "Galileo"],
+          ["qzss", "QZSS"],
+          ["sbas", "SBAS"]
         ].filter(([k]) => Boolean(obs[k])).map(([, label]) => label);
         elements.constellationSummary.textContent = seen.length > 0 ? seen.join(" + ") : "--";
         elements.constellationDetail.textContent = seen.length > 0 ? "Observed in sky stream" : "Waiting for stream or poll";
@@ -1774,7 +1908,39 @@
     state.renderTimer = window.setTimeout(render, 60);
   }
 
+  function saveUiPrefs() {
+    try {
+      const payload = {
+        ppsVariant: ["auto", "v1", "v2"].includes(elements.genSelect?.value) ? elements.genSelect.value : "auto",
+        prtVariant: ["auto", "standard", "extended20"].includes(elements.prtVariantSelect?.value)
+          ? elements.prtVariantSelect.value
+          : "auto"
+      };
+      window.localStorage?.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_err) {
+      // Ignore storage quota/private mode errors.
+    }
+  }
+
+  function restoreUiPrefs() {
+    try {
+      const raw = window.localStorage?.getItem(UI_PREFS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return;
+      if (elements.genSelect && ["auto", "v1", "v2"].includes(parsed.ppsVariant)) {
+        elements.genSelect.value = parsed.ppsVariant;
+      }
+      if (elements.prtVariantSelect && ["auto", "standard", "extended20"].includes(parsed.prtVariant)) {
+        elements.prtVariantSelect.value = parsed.prtVariant;
+      }
+    } catch (_err) {
+      // Ignore malformed storage or private mode errors.
+    }
+  }
+
   // Build message tables & bind UI events
+  restoreUiPrefs();
   buildMsgGrids();
   updatePrtAdvPreview();
   updatePpsUiMode();
@@ -1786,7 +1952,10 @@
   });
   elements.navsatMaskHex?.addEventListener("input", syncNavsatCheckboxesFromHex);
 
-  elements.genSelect?.addEventListener("change", updatePpsUiMode);
+  elements.genSelect?.addEventListener("change", () => {
+    saveUiPrefs();
+    updatePpsUiMode();
+  });
   elements.ppsPeriodUs?.addEventListener("input", syncDutyFromWidth);
   elements.ppsWidthUs?.addEventListener("input", syncDutyFromWidth);
   elements.ppsDutyPct?.addEventListener("input", syncWidthFromDuty);
@@ -1798,6 +1967,7 @@
     updateBaudWarning();
   });
   elements.prtVariantSelect?.addEventListener("change", () => {
+    saveUiPrefs();
     updatePrtAdvPreview();
     updateNmeaWarning();
   });
@@ -1846,10 +2016,100 @@
     updatePrtAdvPreview();
   });
 
-  // Preset buttons
+  function sendCfgNavsat(mask) {
+    const requested = (Number(mask) || 0) >>> 0;
+    return applyAndVerify(
+      "navsat",
+      "CFG-NAVSAT",
+      A.CLASS_CFG,
+      0x0c,
+      "CFG-NAVSAT",
+      A.encodeCfgNavsatSet(requested),
+      A.encodeCfgNavsatPoll(),
+      3500,
+      {
+        verify: (data) => {
+          const actual = ((data?.enableMask ?? 0) >>> 0);
+          if (actual !== requested) {
+            const reqHex = `0x${requested.toString(16).toUpperCase().padStart(8, "0")}`;
+            const actHex = `0x${actual.toString(16).toUpperCase().padStart(8, "0")}`;
+            return {
+              ok: false,
+              label: "Partial (FW clamped)",
+              tone: "warn",
+              detail: `Requested ${reqHex}, module accepted ${actHex} (unsupported bands ignored)`
+            };
+          }
+          return { ok: true };
+        }
+      }
+    );
+  }
+
+  function sendCfgPps() {
+    const variant = resolveEffectivePpsVariant();
+    const periodUs = clampInt(elements.ppsPeriodUs?.value, 1000, 10000000, 1000000);
+    const widthUs = clampInt(elements.ppsWidthUs?.value, 0, periodUs - 1, 100000);
+    const offsetNs = clampInt(elements.ppsOffsetNs?.value, -1000000000, 1000000000, 0);
+    const polarity = clampInt(elements.ppsPolarity?.value, 0, 1, 1);
+    const sync = clampInt(elements.ppsSync?.value, 0, 1, 0);
+    const gpio = clampInt(elements.ppsGpio?.value, 0, 255, 0);
+    if (elements.ppsPeriodUs) elements.ppsPeriodUs.value = String(periodUs);
+    if (elements.ppsWidthUs) elements.ppsWidthUs.value = String(widthUs);
+    if (elements.ppsOffsetNs) elements.ppsOffsetNs.value = String(offsetNs);
+    if (elements.ppsGpio) elements.ppsGpio.value = String(gpio);
+    syncDutyFromWidth();
+    const pkt = A.encodeCfgPpsSet({
+      variant,
+      periodUs,
+      widthUs,
+      lengthUs: widthUs,
+      offsetNs,
+      polarity,
+      sync,
+      gpio
+    });
+    return applyAndVerify(
+      "pps",
+      "CFG-PPS",
+      A.CLASS_CFG,
+      0x07,
+      "CFG-PPS",
+      pkt,
+      A.encodeCfgPpsPoll(),
+      3500,
+      {
+        verify: (data) => {
+          if (!data) return { ok: true };
+          const polOk = data.polarity === polarity;
+          const v2Ok = data.variant !== "v2" || variant !== "v2" || (
+            Math.abs((data.periodUs ?? 0) - periodUs) <= 10 &&
+            data.sync === sync &&
+            Math.abs((data.offsetNs ?? 0) - offsetNs) <= 100
+          );
+          if (!polOk || !v2Ok) {
+            return { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-PPS readback differed from requested parameters" };
+          }
+          return { ok: true };
+        }
+      }
+    );
+  }
+
+  function setSupportedMsgRate(key, rate) {
+    if (rate > 0 && state.unsupportedCfgMsg.has(key)) {
+      setMsgRowRate(key, 0);
+      return false;
+    }
+    setMsgRowRate(key, rate);
+    return true;
+  }
+
+  // Preset buttons (apply UI + send directly to module)
   elements.presetSingleBandBtn?.addEventListener("click", () => {
     const mask = A.NAVSAT_MASK.GPS_L1 | A.NAVSAT_MASK.BDS_B1 | A.NAVSAT_MASK.GAL_E1 | A.NAVSAT_MASK.SBAS_L1;
     setNavsatMaskToUi(mask, false);
+    sendCfgNavsat(mask);
   });
   elements.presetDualBandBtn?.addEventListener("click", () => {
     const mask =
@@ -1859,35 +2119,44 @@
       A.NAVSAT_CONSTELLATIONS.QZSS |
       A.NAVSAT_CONSTELLATIONS.SBAS;
     setNavsatMaskToUi(mask, false);
+    sendCfgNavsat(mask);
   });
 
   elements.presetGpsdoMsgBtn?.addEventListener("click", () => {
     for (const key of msgRowsByKey.keys()) setMsgRowRate(key, 0);
-    setMsgRowRate("F0:00", 1); // GGA
-    setMsgRowRate("F0:05", 1); // RMC
-    setMsgRowRate("01:22", 1); // NAV-CLOCK
+    setSupportedMsgRate("F0:00", 1); // GGA
+    setSupportedMsgRate("F0:05", 1); // RMC
+    setSupportedMsgRate("01:22", 1); // NAV-CLOCK
     updateNmeaWarning();
+    applyCfgMsgBatch();
   });
   elements.presetDiagMsgBtn?.addEventListener("click", () => {
     for (const key of msgRowsByKey.keys()) setMsgRowRate(key, 0);
-    ["F0:00", "F0:04", "F0:05", "F0:20", "01:22", "01:05", "01:21", "01:31", "01:30"].forEach((k) => setMsgRowRate(k, 1));
+    ["F0:00", "F0:04", "F0:05", "F0:20", "01:22", "01:05", "01:21", "01:31", "01:30"].forEach((k) => setSupportedMsgRate(k, 1));
     updateNmeaWarning();
+    applyCfgMsgBatch();
   });
   elements.presetNavFullMsgBtn?.addEventListener("click", () => {
-    for (const m of A.ALLYSTAR_NAV_MESSAGES) setMsgRowRate(m.key, m.key === "01:C0" ? 0 : 1);
-    ["F0:00", "F0:02", "F0:04", "F0:05", "F0:06", "F0:07", "F0:20"].forEach((k) => setMsgRowRate(k, 1));
+    for (const key of msgRowsByKey.keys()) setMsgRowRate(key, 0);
+    for (const m of A.ALLYSTAR_NAV_MESSAGES) {
+      setSupportedMsgRate(m.key, m.key === "01:C0" ? 0 : 1);
+    }
+    ["F0:00", "F0:02", "F0:04", "F0:05", "F0:06", "F0:07", "F0:20"].forEach((k) => setSupportedMsgRate(k, 1));
     updateNmeaWarning();
+    applyCfgMsgBatch();
   });
 
   elements.presetPps100msBtn?.addEventListener("click", () => {
     if (elements.ppsPeriodUs) elements.ppsPeriodUs.value = "1000000";
     if (elements.ppsWidthUs) elements.ppsWidthUs.value = "100000";
     if (elements.ppsDutyPct) elements.ppsDutyPct.value = "10";
+    sendCfgPps();
   });
   elements.presetPps500msBtn?.addEventListener("click", () => {
     if (elements.ppsPeriodUs) elements.ppsPeriodUs.value = "1000000";
     if (elements.ppsWidthUs) elements.ppsWidthUs.value = "500000";
     if (elements.ppsDutyPct) elements.ppsDutyPct.value = "50";
+    sendCfgPps();
   });
 
   // Wire action buttons
@@ -1901,8 +2170,11 @@
     const op = beginOperation("header");
     try {
       await sendAsbinPollWaitAck(S.buildAsbinPacket(A.CLASS_NAV, 0x22, []), A.CLASS_NAV, 0x22, "NAV-CLOCK", "Poll NAV-CLOCK", 1500);
+      if (!op.isCurrent()) return;
       await sendAsbinPollWaitAck(S.buildAsbinPacket(A.CLASS_NAV, 0x05, []), A.CLASS_NAV, 0x05, "NAV-TIME", "Poll NAV-TIME", 1500);
+      if (!op.isCurrent()) return;
       await sendAsbinPollWaitAck(S.buildAsbinPacket(A.CLASS_NAV, 0x21, []), A.CLASS_NAV, 0x21, "NAV-TIMEUTC", "Poll NAV-TIMEUTC", 1500);
+      if (!op.isCurrent()) return;
       op.setStatus("Clock polled", "pass", "Polled NAV-CLOCK, NAV-TIME & NAV-TIMEUTC");
     } finally {
       op.finish();
@@ -1915,6 +2187,7 @@
     const op = beginOperation("header");
     try {
       const res = await sendAsbinPollWaitAck(S.buildAsbinPacket(A.CLASS_NAV, 0x31, []), A.CLASS_NAV, 0x31, "NAV-SVIN", "Poll NAV-SVIN", 1800);
+      if (!op.isCurrent()) return;
       op.setStatus(
         res.dataReceived ? "SVIN updated" : "No SVIN reply",
         res.dataReceived ? "pass" : "warn",
@@ -1927,16 +2200,7 @@
   });
 
   elements.applyNavsatBtn?.addEventListener("click", () => {
-    const mask = getNavsatMaskFromUi();
-    applyAndVerify(
-      "navsat",
-      "CFG-NAVSAT",
-      A.CLASS_CFG,
-      0x0c,
-      "CFG-NAVSAT",
-      A.encodeCfgNavsatSet(mask),
-      A.encodeCfgNavsatPoll()
-    );
+    sendCfgNavsat(getNavsatMaskFromUi());
   });
 
   function sendCfgPrt(forceExtended, cardKey) {
@@ -1978,7 +2242,27 @@
       pkt,
       A.encodeCfgPrtPoll(portId),
       3500,
-      { baudChangeHint }
+      {
+        baudChangeHint,
+        verify: (data) => {
+          if (!data) return { ok: true };
+          if (data.portId !== portId || data.baudRate !== baudRate) {
+            return {
+              ok: false,
+              label: "Mismatch",
+              tone: "warn",
+              detail: `Read back port ${data.portId} @ ${data.baudRate} bps (requested port ${portId} @ ${baudRate} bps)`
+            };
+          }
+          if (variant === "extended20" && data.variant === "extended20") {
+            const protoOk = (data.inProtoMask & 0x07) === (inProtoMask & 0x07) && (data.outProtoMask & 0x07) === (outProtoMask & 0x07);
+            if (!protoOk) {
+              return { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-PRT protocol masks differed on readback" };
+            }
+          }
+          return { ok: true };
+        }
+      }
     );
   }
 
@@ -1990,6 +2274,7 @@
     const op = beginOperation("prt");
     try {
       const res = await sendAsbinPollWaitAck(A.encodeCfgPrtPoll(portId), A.CLASS_CFG, 0x00, "CFG-PRT", `CFG-PRT poll port ${portId}`, 2200);
+      if (!op.isCurrent()) return;
       if (res.dataReceived) {
         state.unsupportedCfg.delete("06:00");
         op.setStatus("Port read", "pass", `CFG-PRT port ${portId} loaded`);
@@ -2009,10 +2294,12 @@
   elements.applyRateBtn?.addEventListener("click", async () => {
     if (!isConnected()) return;
     resetAllSafetyArms();
+    state.readingSettings = false;
     const op = beginOperation("rate");
     const measRateMs = clampInt(elements.rateSelect?.value, 20, 65535, 1000);
     const navRate = clampInt(elements.navRate?.value, 1, 127, 1);
     const timeRef = clampInt(elements.timeRef?.value, 0, 5, 0);
+    if (elements.navRate) elements.navRate.value = String(navRate);
     const lenHint = state.cfgRate?.rawLength === 2 ? 2 : 6;
     const pollPkt = A.encodeCfgRatePoll();
     try {
@@ -2047,10 +2334,16 @@
         usedLen = 2;
       }
       if (res.acked === false) {
+        state.unsupportedCfg.add("06:04");
+        updateFirmwareCapabilityHints();
         op.setStatus("NAK", "fail", "CFG-RATE (06:04) rejected by module");
         return;
       }
       if (res.acked === null) {
+        if (hasActiveAsbinLink()) {
+          state.noReplyCfg.add("06:04");
+          updateFirmwareCapabilityHints();
+        }
         if (lenHint === 6 && !state.cfgRate) {
           op.setStatus(
             "No ACK (unsupported?)",
@@ -2063,16 +2356,24 @@
         return;
       }
       state.unsupportedCfg.delete("06:04");
+      state.noReplyCfg.delete("06:04");
+      updateFirmwareCapabilityHints();
       const pollRes = await sendAsbinPollWaitAck(pollPkt, A.CLASS_CFG, 0x04, "CFG-RATE", "CFG-RATE verify", 1600);
       if (!op.isCurrent()) return;
       if (!pollRes.dataReceived && usedLen === 2) {
         state.cfgRate = { measRateMs, navRate: 1, timeRef: 0, rawLength: 2 };
       }
-      op.setStatus(
-        pollRes.dataReceived ? "Applied" : `ACK OK (${usedLen}B)`,
-        "pass",
-        pollRes.dataReceived ? "CFG-RATE ACK-ACK + readback verified" : `CFG-RATE (${usedLen}B) ACK-ACK verified`
-      );
+      if (pollRes.dataReceived) {
+        const rb = pollRes.decoded?.data;
+        const match = rb && rb.measRateMs === measRateMs && (rb.rawLength < 4 || rb.navRate === navRate) && (rb.rawLength < 6 || rb.timeRef === timeRef);
+        op.setStatus(
+          match ? "Applied" : "Mismatch",
+          match ? "pass" : "warn",
+          match ? "CFG-RATE ACK-ACK + readback verified" : `Requested ${measRateMs} ms, module read back ${rb?.measRateMs ?? "--"} ms`
+        );
+      } else {
+        op.setStatus(`ACK OK (${usedLen}B)`, "pass", `CFG-RATE (${usedLen}B) ACK-ACK verified`);
+      }
       scheduleRender();
     } catch (error) {
       op.setStatus("TX failed", "fail", error?.message || "Write error");
@@ -2084,26 +2385,7 @@
   elements.applyFiltersBtn?.addEventListener("click", applyFiltersBatch);
   elements.applyEnvNmeaBtn?.addEventListener("click", applyEnvNmeaBatch);
 
-  elements.applyPpsBtn?.addEventListener("click", () => {
-    const variant = resolveEffectivePpsVariant();
-    const periodUs = clampInt(elements.ppsPeriodUs?.value, 1000, 10000000, 1000000);
-    const widthUs = clampInt(elements.ppsWidthUs?.value, 0, periodUs - 1, 100000);
-    const offsetNs = clampInt(elements.ppsOffsetNs?.value, -1000000000, 1000000000, 0);
-    const polarity = clampInt(elements.ppsPolarity?.value, 0, 1, 1);
-    const sync = clampInt(elements.ppsSync?.value, 0, 1, 0);
-    const gpio = clampInt(elements.ppsGpio?.value, 0, 255, 0);
-    const pkt = A.encodeCfgPpsSet({
-      variant,
-      periodUs,
-      widthUs,
-      lengthUs: widthUs,
-      offsetNs,
-      polarity,
-      sync,
-      gpio
-    });
-    applyAndVerify("pps", "CFG-PPS", A.CLASS_CFG, 0x07, "CFG-PPS", pkt, A.encodeCfgPpsPoll());
-  });
+  elements.applyPpsBtn?.addEventListener("click", sendCfgPps);
 
   elements.applySurveyBtn?.addEventListener("click", () => {
     const minDurS = clampInt(elements.surveyMinDur?.value, 0, 86400, 60);
@@ -2115,7 +2397,13 @@
       0x12,
       "CFG-SURVEY",
       A.encodeCfgSurveySet({ minDurS, accLimitMm }),
-      A.encodeCfgSurveyPoll()
+      A.encodeCfgSurveyPoll(),
+      3500,
+      {
+        verify: (d) => (!d || (d.minDurS === minDurS && d.accLimitMm === accLimitMm))
+          ? { ok: true }
+          : { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-SURVEY readback differed from requested parameters" }
+      }
     );
   });
 
@@ -2130,7 +2418,13 @@
       0x14,
       "CFG-FIXEDECEF",
       A.encodeCfgFixedEcefSet({ xM, yM, zM }),
-      A.encodeCfgFixedEcefPoll()
+      A.encodeCfgFixedEcefPoll(),
+      3500,
+      {
+        verify: (d) => (!d || (Math.abs(d.xM - xM) < 0.05 && Math.abs(d.yM - yM) < 0.05 && Math.abs(d.zM - zM) < 0.05))
+          ? { ok: true }
+          : { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-FIXEDECEF readback differed from requested coordinates" }
+      }
     );
   });
 
@@ -2169,7 +2463,13 @@
       0x13,
       "CFG-FIXEDLLA",
       A.encodeCfgFixedLlaSet({ latDeg, lonDeg, altM, format }),
-      A.encodeCfgFixedLlaPoll()
+      A.encodeCfgFixedLlaPoll(),
+      3500,
+      {
+        verify: (d) => (!d || (Math.abs(d.latDeg - latDeg) < 1e-6 && Math.abs(d.lonDeg - lonDeg) < 1e-6 && Math.abs(d.altM - altM) < 0.05))
+          ? { ok: true }
+          : { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-FIXEDLLA readback differed from requested coordinates" }
+      }
     );
   });
 
@@ -2195,6 +2495,7 @@
     const op = beginOperation("info");
     try {
       const res = await sendAsbinPollWaitAck(A.encodeMonVerPoll(), A.CLASS_MON, 0x04, "MON-VER", "MON-VER poll", 2200);
+      if (!op.isCurrent()) return;
       if (res.dataReceived) {
         state.unsupportedCfg.delete("0A:04");
         op.setStatus("MON-VER OK", "pass", "Receiver hardware & software strings received");
@@ -2216,6 +2517,7 @@
     const op = beginOperation("info");
     try {
       const res = await sendAsbinPollWaitAck(A.encodeCfgInfPoll(proto), A.CLASS_CFG, 0x02, "CFG-INF", "CFG-INF poll", 2000);
+      if (!op.isCurrent()) return;
       if (res.dataReceived) {
         state.unsupportedCfg.delete("06:02");
         state.noReplyCfg.delete("06:02");
@@ -2259,7 +2561,13 @@
       0x02,
       "CFG-INF",
       A.encodeCfgInfSet({ protocolId, mask }),
-      A.encodeCfgInfPoll(protocolId)
+      A.encodeCfgInfPoll(protocolId),
+      3500,
+      {
+        verify: (d) => (!d || (d.protocolId === protocolId && (d.mask?.[portIdx] ?? bitmask) === bitmask))
+          ? { ok: true }
+          : { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-INF readback differed from requested mask" }
+      }
     );
   });
 

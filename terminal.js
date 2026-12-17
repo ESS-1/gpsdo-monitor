@@ -2,6 +2,7 @@
   const DEFAULT_MAX_LOG_ENTRIES = 1200;
   const LOG_LIMIT_STORAGE_KEY = "gpsdoTerminalLogLimit";
   const FILTERS_STORAGE_KEY = "gpsdoTerminalFilters";
+  const CMD_MODE_STORAGE_KEY = "gpsdoTerminalCommandMode";
   const LOG_FLUSH_MS = 250;
 
   const CASIC_MESSAGE_NAMES = {
@@ -318,6 +319,7 @@
       const dec = window.AllystarProtocol?.decodeBinaryFrame?.(frame);
       if (dec?.data) {
         const d = dec.data;
+        const fmtNum = (val, digits) => (Number.isFinite(val) ? val.toFixed(digits) : "--");
         if (dec.type === "MON-VER") {
           return [d.hwVersion, d.swVersion, ...(d.extensions || [])].filter(Boolean).join(" · ") || "OK";
         }
@@ -337,22 +339,22 @@
           return `mask=0x${(d.enableMask >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
         }
         if (dec.type === "CFG-ELEV") {
-          return `trk=${d.trkDeg.toFixed(1)}deg nav=${d.naviDeg.toFixed(1)}deg`;
+          return `trk=${fmtNum(d.trkDeg, 1)}deg nav=${fmtNum(d.naviDeg, 1)}deg`;
         }
         if (dec.type === "CFG-DOP") {
-          return `pDOP=${d.pDop.toFixed(2)} tDOP=${d.tDop.toFixed(2)}`;
+          return `pDOP=${fmtNum(d.pDop, 2)} tDOP=${fmtNum(d.tDop, 2)}`;
         }
         if (dec.type === "CFG-SPDHOLD") {
-          return `hold=${d.thresholdMS.toFixed(2)}m/s (${d.thresholdCmS}cm/s)`;
+          return `hold=${fmtNum(d.thresholdMS, 2)}m/s (${d.thresholdCmS}cm/s)`;
         }
         if (dec.type === "CFG-SURVEY") {
-          return `minDur=${d.minDurS}s accLimit=${(d.accLimitMm / 1000).toFixed(2)}m`;
+          return `minDur=${d.minDurS}s accLimit=${fmtNum(d.accLimitMm / 1000, 2)}m`;
         }
         if (dec.type === "CFG-FIXEDECEF") {
-          return `X=${d.xM.toFixed(2)} Y=${d.yM.toFixed(2)} Z=${d.zM.toFixed(2)}m`;
+          return `X=${fmtNum(d.xM, 2)} Y=${fmtNum(d.yM, 2)} Z=${fmtNum(d.zM, 2)}m`;
         }
         if (dec.type === "CFG-FIXEDLLA") {
-          return `lat=${d.latDeg.toFixed(6)} lon=${d.lonDeg.toFixed(6)} alt=${d.altM.toFixed(2)}m`;
+          return `lat=${fmtNum(d.latDeg, 6)} lon=${fmtNum(d.lonDeg, 6)} alt=${fmtNum(d.altM, 2)}m`;
         }
         if (dec.type === "CFG-NMEAVER") {
           return d.label ? `ver=0x${hexByte(d.version)} (${d.label})` : `ver=0x${hexByte(d.version)}`;
@@ -361,7 +363,7 @@
           return `ver=0x${hexByte(d.nmeaVersion)} maxSV=${d.numSV} filter=0x${hexByte(d.filter)}`;
         }
         if (dec.type === "CFG-HEIGHT") {
-          return `min=${d.minHeight}m max=${d.maxHeight}m${d.variant === "full16" ? ` fixed=${d.fixedHeight}m mode=${d.mode}` : " (8B)"}`;
+          return `min=${fmtNum(d.minHeight, 1)}m max=${fmtNum(d.maxHeight, 1)}m${d.variant === "full16" ? ` fixed=${fmtNum(d.fixedHeight, 1)}m mode=${d.mode}` : " (8B)"}`;
         }
         if (dec.type === "CFG-SBAS") {
           return d.empty ? "empty (len=0)" : `mode=${d.mode} usage=0x${hexByte(d.usage)} max=${d.maxSbas}`;
@@ -370,19 +372,19 @@
           return `proto=${d.protocolId}`;
         }
         if (dec.type === "NAV-POSLLH") {
-          return `lat=${d.lat.toFixed(6)} lon=${d.lon.toFixed(6)} alt=${d.alt.toFixed(1)}m hAcc=${d.hAcc.toFixed(1)}m`;
+          return `lat=${fmtNum(d.lat, 6)} lon=${fmtNum(d.lon, 6)} alt=${fmtNum(d.alt, 1)}m hAcc=${fmtNum(d.hAcc, 1)}m`;
         }
         if (dec.type === "NAV-POSECEF") {
-          return `X=${d.ecefX.toFixed(1)} Y=${d.ecefY.toFixed(1)} Z=${d.ecefZ.toFixed(1)} pAcc=${d.pAcc.toFixed(1)}m`;
+          return `X=${fmtNum(d.ecefX, 1)} Y=${fmtNum(d.ecefY, 1)} Z=${fmtNum(d.ecefZ, 1)} pAcc=${fmtNum(d.pAcc, 1)}m`;
         }
         if (dec.type === "NAV-VELNED") {
-          return `v2d=${d.speed2D.toFixed(2)}m/s hdg=${d.heading.toFixed(1)}deg`;
+          return `v2d=${fmtNum(d.speed2D, 2)}m/s hdg=${fmtNum(d.heading, 1)}deg`;
         }
         if (dec.type === "NAV-DOP") {
-          return `g=${d.gDop.toFixed(1)} p=${d.pDop.toFixed(1)} h=${d.hDop.toFixed(1)} v=${d.vDop.toFixed(1)} t=${d.tDop.toFixed(1)}`;
+          return `g=${fmtNum(d.gDop, 1)} p=${fmtNum(d.pDop, 1)} h=${fmtNum(d.hDop, 1)} v=${fmtNum(d.vDop, 1)} t=${fmtNum(d.tDop, 1)}`;
         }
         if (dec.type === "NAV-TIME") {
-          return `${d.navSysName} W${d.week}/${(d.refTowMs / 1000).toFixed(1)}s leap=${d.leapSec} err=${d.timeErrNs}ns`;
+          return `${d.navSysName} W${d.week}/${fmtNum(d.refTowMs / 1000, 1)}s leap=${d.leapSec} err=${d.timeErrNs}ns`;
         }
         if (dec.type === "NAV-TIMEUTC") {
           const pad2 = (n) => String(n).padStart(2, "0");
@@ -390,7 +392,7 @@
           return `${d.year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}.${pad3(d.ms)} UTC valid=0x${hexByte(d.valid)}`;
         }
         if (dec.type === "NAV-CLOCK") {
-          return `bias=${d.clkBNs}ns drift=${d.driftPpb}ppb tAcc=${d.tAccNs}ns fAcc=${d.fAccPpb.toFixed(2)}ppb`;
+          return `bias=${d.clkBNs}ns drift=${d.driftPpb}ppb tAcc=${d.tAccNs}ns fAcc=${fmtNum(d.fAccPpb, 2)}ppb`;
         }
         if (dec.type === "NAV-SVINFO") {
           const sats = d.satellites || [];
@@ -399,7 +401,7 @@
           return `ch=${sats.length}/${d.numCh ?? sats.length} used=${used}${layoutTag}`;
         }
         if (dec.type === "NAV-SVIN") {
-          return `posUsed=${d.posUsed} std=${d.meanStdDevM.toFixed(3)}m valid=${d.valid ? 1 : 0} done=${d.finished ? 1 : 0}`;
+          return `posUsed=${d.posUsed} std=${fmtNum(d.meanStdDevM, 3)}m valid=${d.valid ? 1 : 0} done=${d.finished ? 1 : 0}`;
         }
         if (dec.type === "NAV-AUTO") {
           return `fix=${d.fixState} ${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
@@ -880,7 +882,34 @@
     });
   }
 
-  elements.commandMode.addEventListener("change", updatePreview);
+  function saveCommandMode() {
+    try {
+      const mode = elements.commandMode?.value;
+      if (mode === "payload" || mode === "casic" || mode === "asbin" || mode === "raw") {
+        window.localStorage?.setItem(CMD_MODE_STORAGE_KEY, mode);
+      }
+    } catch (_err) {
+      // Ignore storage quota/private mode errors.
+    }
+  }
+
+  function restoreCommandMode() {
+    try {
+      const saved = window.localStorage?.getItem(CMD_MODE_STORAGE_KEY);
+      if (saved === "payload" || saved === "casic" || saved === "asbin" || saved === "raw") {
+        elements.commandMode.value = saved;
+      }
+    } catch (_err) {
+      // Ignore storage quota/private mode errors.
+    }
+  }
+
+  restoreCommandMode();
+
+  elements.commandMode.addEventListener("change", () => {
+    saveCommandMode();
+    updatePreview();
+  });
   elements.commandInput.addEventListener("input", updatePreview);
 
   window.terminalReceiveLine = handleLine;
