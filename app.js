@@ -4,6 +4,7 @@ const RENDER_INTERVAL_MS = 250;
 const UNSET_S32_HEX = "7FFFFFFF";
 const BAUD_STORAGE_KEY = "gpsdoBaudRate";
 const TAB_STORAGE_KEY = "gpsdoActiveTab";
+const CHART_TOGGLES_STORAGE_KEY = "gpsdoChartToggles";
 
 function readStorage(key) {
   try {
@@ -37,7 +38,13 @@ function activateTab(tabId, persist) {
     return false;
   }
   document.querySelectorAll(".tab-button").forEach((item) => {
-    item.classList.toggle("active", item === targetButton);
+    const isActive = item === targetButton;
+    item.classList.toggle("active", isActive);
+    if (isActive) {
+      item.setAttribute("aria-current", "page");
+    } else {
+      item.removeAttribute("aria-current");
+    }
   });
   document.querySelectorAll(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel === targetPanel);
@@ -813,7 +820,7 @@ function resizeCanvas(canvas) {
 function drawEmptyChart(ctx, width, height, text, dpr) {
   ctx.fillStyle = "#f9fbfc";
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#657384";
+  ctx.fillStyle = "#556272";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `${14 * (dpr || 1)}px system-ui, sans-serif`;
@@ -917,7 +924,7 @@ function drawChart() {
 
   ctx.strokeStyle = "#d8e0e8";
   ctx.lineWidth = 1 * dpr;
-  ctx.fillStyle = "#657384";
+  ctx.fillStyle = "#556272";
   ctx.font = `${12 * dpr}px system-ui, sans-serif`;
   ctx.textBaseline = "middle";
 
@@ -937,14 +944,14 @@ function drawChart() {
 
     if (instantRange !== null) {
       const instantValue = instantRange.max - ((instantRange.max - instantRange.min) * i) / 4;
-      ctx.fillStyle = "rgba(37, 99, 235, 0.72)";
+      ctx.fillStyle = "#1d4ed8";
       ctx.textAlign = "left";
       ctx.fillText(instantValue.toFixed(2), width - pad.right + 8 * dpr, y);
     }
   }
 
   ctx.strokeStyle = "#d8e0e8";
-  ctx.fillStyle = "#657384";
+  ctx.fillStyle = "#556272";
   ctx.textBaseline = "top";
   for (let i = 0; i <= 4; i += 1) {
     const x = pad.left + (plotW * i) / 4;
@@ -1059,16 +1066,17 @@ async function connectSerial() {
     readSerialLoop();
   } catch (error) {
     state.serialConnecting = false;
-    if (state.serialPort || state.serialReader || state.serialWriter || state.serialActive) {
+    const hadOpenHandles = Boolean(state.serialPort || state.serialReader || state.serialWriter || state.serialActive);
+    if (hadOpenHandles) {
       await closeSerial();
     } else {
       elements.connectBtn.disabled = false;
+      window.terminalSetConnectionStatus?.(false, "Disconnected", "");
+      window.onGpsdoConnectionChange?.(false, "Disconnected");
+      window.onAllystarConnectionChange?.(false, "Disconnected");
+      window.satellitesOnConnectionChange?.(false);
     }
     setInputStatus(error.name === "NotFoundError" ? "Serial not selected" : "Serial error", "");
-    window.terminalSetConnectionStatus?.(false, "Disconnected", "");
-    window.onGpsdoConnectionChange?.(false, "Disconnected");
-    window.onAllystarConnectionChange?.(false, "Disconnected");
-    window.satellitesOnConnectionChange?.(false);
   }
 }
 
@@ -1198,8 +1206,41 @@ elements.clearChartBtn.addEventListener("click", () => {
   drawChart();
 });
 
-elements.meanToggle.addEventListener("change", drawChart);
-elements.instantToggle.addEventListener("change", drawChart);
+function saveChartToggles() {
+  writeStorage(
+    CHART_TOGGLES_STORAGE_KEY,
+    JSON.stringify({
+      mean: Boolean(elements.meanToggle?.checked),
+      instant: Boolean(elements.instantToggle?.checked)
+    })
+  );
+}
+
+function restoreChartToggles() {
+  const raw = readStorage(CHART_TOGGLES_STORAGE_KEY);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return;
+    if (elements.meanToggle && typeof parsed.mean === "boolean") {
+      elements.meanToggle.checked = parsed.mean;
+    }
+    if (elements.instantToggle && typeof parsed.instant === "boolean") {
+      elements.instantToggle.checked = parsed.instant;
+    }
+  } catch (_err) {
+    // Ignore malformed stored chart preferences.
+  }
+}
+
+elements.meanToggle.addEventListener("change", () => {
+  saveChartToggles();
+  drawChart();
+});
+elements.instantToggle.addEventListener("change", () => {
+  saveChartToggles();
+  drawChart();
+});
 window.addEventListener("resize", drawChart);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
@@ -1221,6 +1262,8 @@ document.querySelectorAll(".tab-button").forEach((button) => {
     activateTab(button.dataset.tabTarget, true);
   });
 });
+
+restoreChartToggles();
 
 const savedBaud = normalizeBaudRate(readStorage(BAUD_STORAGE_KEY));
 if (savedBaud !== null) {

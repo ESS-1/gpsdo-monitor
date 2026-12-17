@@ -327,8 +327,9 @@
     const offsetNs = Math.round(Number(options?.offsetNs ?? 0)) | 0;
     let duty1e6 = options?.duty1e6;
     if (!Number.isFinite(duty1e6)) {
-      if (Number.isFinite(options?.widthUs) && periodUs > 0) {
-        duty1e6 = Math.round((Number(options.widthUs) / periodUs) * 1e6);
+      const widthUsInput = options?.widthUs ?? options?.lengthUs;
+      if (Number.isFinite(widthUsInput) && periodUs > 0) {
+        duty1e6 = Math.round((Number(widthUsInput) / periodUs) * 1e6);
       } else {
         duty1e6 = 100000;
       }

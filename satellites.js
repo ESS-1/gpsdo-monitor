@@ -12,14 +12,28 @@
     GALILEO: { prefix: "E", color: "#7c3aed", shape: "square" },
     QZSS: { prefix: "J", color: "#db2777", shape: "circle" },
     SBAS: { prefix: "S", color: "#64748b", shape: "diamond" },
-    OTHER: { prefix: "?", color: "#94a3b8", shape: "circle" }
+    OTHER: { prefix: "?", color: "#475569", shape: "circle" }
   };
 
   const G = window.GnssTracker;
   const tracker = G.sharedTracker || G.createGnssTracker();
 
+  const SAT_FILTER_STORAGE_KEY = "gpsdoSatSystemFilter";
+  const FILTERABLE_SYSTEMS = ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS", "SBAS"];
+  const SYSTEM_DISPLAY_NAMES = {
+    GPS: "GPS",
+    BDS: "BDS",
+    GLONASS: "GLONASS",
+    GALILEO: "Galileo",
+    QZSS: "QZSS",
+    SBAS: "SBAS"
+  };
+
   const elements = {
     satSummary: document.getElementById("satSummary"),
+    satFilterBanner: document.getElementById("satFilterBanner"),
+    satFilterBannerText: document.getElementById("satFilterBannerText"),
+    satResetFilterBtn: document.getElementById("satResetFilterBtn"),
     satBody: document.getElementById("satBody"),
     skyPlot: document.getElementById("satSkyPlot"),
     inspectInfo: document.getElementById("satInspectInfo"),
@@ -43,8 +57,46 @@
     navigationTab: document.getElementById("navigationTab")
   };
 
+  function loadSatFilter() {
+    try {
+      const raw = window.localStorage?.getItem(SAT_FILTER_STORAGE_KEY);
+      if (!raw || raw === "ALL") return null;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return null;
+      const valid = parsed.filter((item) => FILTERABLE_SYSTEMS.includes(item));
+      if (valid.length === 0 || valid.length >= FILTERABLE_SYSTEMS.length) {
+        return null;
+      }
+      return new Set(valid);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function saveSatFilter() {
+    try {
+      if (!state.satFilter || state.satFilter.size === 0 || state.satFilter.size >= FILTERABLE_SYSTEMS.length) {
+        window.localStorage?.setItem(SAT_FILTER_STORAGE_KEY, "ALL");
+      } else {
+        const ordered = FILTERABLE_SYSTEMS.filter((sys) => state.satFilter.has(sys));
+        window.localStorage?.setItem(SAT_FILTER_STORAGE_KEY, JSON.stringify(ordered));
+      }
+    } catch (_err) {
+      // Ignore storage quota/private mode errors.
+    }
+  }
+
+  function formatActiveFilterNames() {
+    if (!state.satFilter || state.satFilter.size === 0) return "All";
+    return FILTERABLE_SYSTEMS
+      .filter((sys) => state.satFilter.has(sys))
+      .map((sys) => SYSTEM_DISPLAY_NAMES[sys] || sys)
+      .join(", ");
+  }
+
   const state = {
-    satFilter: "ALL",
+    connected: false,
+    satFilter: loadSatFilter(),
     selectedKey: null,
     hoveredKey: null,
     lastSatellites: [],
@@ -229,13 +281,15 @@
     const totalUsedSv = fix.satsUsed !== null
       ? fix.satsUsed
       : (hasPerSysSv
-        ? (fix.numSVGPS || 0) + (fix.numSVBDS || 0) + (fix.numSVGLN || 0) + (fix.numSVGAL || 0)
+        ? (fix.numSVGPS || 0) + (fix.numSVBDS || 0) + (fix.numSVGLN || 0) + (fix.numSVGAL || 0) + (fix.numSVQZSS || 0) + (fix.numSVSBAS || 0)
         : null);
     let svText = "";
     if (totalUsedSv !== null) {
       if (hasPerSysSv) {
         const galPart = fix.numSVGAL ? ` E:${fix.numSVGAL}` : "";
-        svText = `Used ${totalUsedSv} SVs (G:${fix.numSVGPS} B:${fix.numSVBDS} R:${fix.numSVGLN}${galPart})`;
+        const qzssPart = fix.numSVQZSS ? ` J:${fix.numSVQZSS}` : "";
+        const sbasPart = fix.numSVSBAS ? ` S:${fix.numSVSBAS}` : "";
+        svText = `Used ${totalUsedSv} SVs (G:${fix.numSVGPS} B:${fix.numSVBDS} R:${fix.numSVGLN}${galPart}${qzssPart}${sbasPart})`;
       } else {
         svText = `Used ${totalUsedSv} SVs`;
       }
@@ -523,7 +577,7 @@
       grid.appendChild(svgEl("text", {
         x: lx.toFixed(1),
         y: ly.toFixed(1),
-        fill: "#657384",
+        fill: "#556272",
         "font-size": "10",
         "font-family": "\"Cascadia Mono\", Consolas, \"Liberation Mono\", monospace"
       }, `${elev}°`));
@@ -617,7 +671,7 @@
       elements.inspectInfo.textContent = state.emptySatHint;
       elements.inspectInfo.classList.remove("active");
     } else if (state.lastFiltered.length === 0) {
-      elements.inspectInfo.textContent = `No ${state.satFilter} satellites in view`;
+      elements.inspectInfo.textContent = `Filtered to ${formatActiveFilterNames()} — 0 matching (${state.lastSatellites.length} hidden by filter)`;
       elements.inspectInfo.classList.remove("active");
     } else {
       const plottable = state.lastFiltered.filter(
@@ -652,7 +706,9 @@
     }
     if (elements.unpositionedList) {
       elements.unpositionedList.querySelectorAll(".unpositioned-chip").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.satKey === activeKey);
+        const isActive = btn.dataset.satKey === activeKey;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-pressed", String(btn.dataset.satKey === state.selectedKey));
       });
     }
     updateInspectionBanner();
@@ -687,6 +743,7 @@
           btn.type = "button";
           btn.className = "unpositioned-chip";
           if (key === activeKey) btn.classList.add("active");
+          btn.setAttribute("aria-pressed", String(key === state.selectedKey));
           btn.dataset.satKey = key;
 
           const glyph = document.createElement("span");
@@ -745,6 +802,9 @@
 
       const g = svgEl("g", {
         class: "sky-marker",
+        tabindex: "0",
+        role: "button",
+        "aria-label": formatSatInspection(sat),
         transform: `translate(${x.toFixed(1)}, ${y.toFixed(1)})`,
         opacity: sat.cno === 0 && !sat.used ? "0.62" : "1"
       });
@@ -806,6 +866,14 @@
         state.selectedKey = state.selectedKey === key ? null : key;
         updateActiveHighlight();
       });
+      g.addEventListener("keydown", (evt) => {
+        if (evt.key === "Enter" || evt.key === " ") {
+          evt.preventDefault();
+          evt.stopPropagation?.();
+          state.selectedKey = state.selectedKey === key ? null : key;
+          updateActiveHighlight();
+        }
+      });
 
       state.skyMarkersGroup.appendChild(g);
     }
@@ -820,7 +888,7 @@
       td.className = "empty-cell";
       td.textContent = allSats.length === 0
         ? state.emptySatHint
-        : `No ${state.satFilter} satellites in view`;
+        : `No ${formatActiveFilterNames()} satellites in view (${allSats.length} hidden by active filter)`;
       tr.appendChild(td);
       elements.satBody.appendChild(tr);
       return;
@@ -832,6 +900,7 @@
       const key = satKey(sat);
       const tr = document.createElement("tr");
       tr.dataset.satKey = key;
+      tr.tabIndex = 0;
       if (key === activeKey) {
         tr.className = "sat-row-active";
       }
@@ -913,13 +982,32 @@
         state.selectedKey = state.selectedKey === key ? null : key;
         updateActiveHighlight();
       });
+      tr.addEventListener("keydown", (evt) => {
+        if (evt.key === "Enter" || evt.key === " ") {
+          evt.preventDefault();
+          state.selectedKey = state.selectedKey === key ? null : key;
+          updateActiveHighlight();
+        }
+      });
 
       elements.satBody.appendChild(tr);
     }
   }
 
-  function formatSatSummary(allSats) {
+  function formatSatSummary(allSats, filtered) {
     const usedSats = allSats.filter((s) => s.used);
+    if (state.satFilter !== null) {
+      const shownSats = filtered || [];
+      const shownUsed = shownSats.filter((s) => s.used);
+      const baseFiltered = `Shown: ${shownSats.length}/${allSats.length} · Used: ${shownUsed.length}/${usedSats.length} · Filter: ${formatActiveFilterNames()}`;
+      const snrPool = (shownUsed.length > 0 ? shownUsed : shownSats).filter((s) => (s.cno || 0) > 0);
+      if (snrPool.length > 0) {
+        const avgSnr = snrPool.reduce((acc, s) => acc + s.cno, 0) / snrPool.length;
+        return `${baseFiltered} · Avg C/N0: ${avgSnr.toFixed(1)} dB-Hz`;
+      }
+      return baseFiltered;
+    }
+
     const base = `Visible: ${allSats.length} · Used in fix: ${usedSats.length}`;
     if (allSats.length === 0) {
       return base;
@@ -947,6 +1035,41 @@
     return parts.join(" · ");
   }
 
+  function syncSatFilterUi(allSats, filtered) {
+    const isAll = state.satFilter === null;
+    document.querySelectorAll("[data-sat-filter]").forEach((item) => {
+      const code = item.dataset.satFilter;
+      const isActive = code === "ALL" ? isAll : (!isAll && state.satFilter.has(code));
+      item.classList.toggle("active", isActive);
+      item.setAttribute("aria-pressed", String(isActive));
+    });
+
+    if (elements.satFilterBanner && elements.satFilterBannerText) {
+      if (isAll) {
+        elements.satFilterBanner.hidden = true;
+        elements.satFilterBannerText.textContent = "";
+      } else {
+        const names = formatActiveFilterNames();
+        const total = (allSats || []).length;
+        const shown = (filtered || []).length;
+        const hiddenCount = Math.max(0, total - shown);
+        elements.satFilterBannerText.textContent = total > 0
+          ? `Constellation filter active (${names}): showing ${shown} of ${total} satellites · ${hiddenCount} hidden`
+          : `Constellation filter active (${names}): other constellations will be hidden`;
+        elements.satFilterBanner.hidden = false;
+      }
+    }
+  }
+
+  function resetSatFilter() {
+    state.satFilter = null;
+    state.selectedKey = null;
+    state.hoveredKey = null;
+    saveSatFilter();
+    syncSatFilterUi(state.lastSatellites, state.lastSatellites);
+    render();
+  }
+
   function render() {
     if (state.renderTimer !== null) {
       window.clearTimeout(state.renderTimer);
@@ -967,19 +1090,21 @@
     const allSats = snap.satellites;
     state.lastSatellites = allSats;
     if (allSats.length === 0 && snap.fix?.pvActive && typeof snap.fix.source === "string" && snap.fix.source.startsWith("ASBIN") && !snap.navSvinfoActive && !snap.fix.nmeaActive) {
-      state.emptySatHint = "ASBIN PVT active without NAV-SVINFO (01:30) — enable 01:30 in Allystar -> CFG-MSG (or NMEA GSV)";
+      state.emptySatHint = "ASBIN PVT active without NAV-SVINFO (01:30) — enable 01:30 in ASBIN (Allystar) -> CFG-MSG (or NMEA GSV)";
     } else if (allSats.length === 0 && snap.navSvinfoActive) {
       state.emptySatHint = "NAV-SVINFO (01:30) received with 0 visible satellites";
     } else {
       state.emptySatHint = "Waiting for NMEA GSV or binary satellite frames";
     }
-    elements.satSummary.textContent = formatSatSummary(allSats);
 
     const filtered =
-      state.satFilter === "ALL"
+      state.satFilter === null
         ? allSats
-        : allSats.filter((s) => s.system === state.satFilter);
+        : allSats.filter((s) => state.satFilter.has(s.system));
     state.lastFiltered = filtered;
+
+    elements.satSummary.textContent = formatSatSummary(allSats, filtered);
+    syncSatFilterUi(allSats, filtered);
 
     renderSkyPlot(filtered);
     renderTable(allSats, filtered);
@@ -996,15 +1121,27 @@
 
   document.querySelectorAll("[data-sat-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.satFilter = btn.dataset.satFilter;
+      const code = btn.dataset.satFilter;
+      if (code === "ALL") {
+        state.satFilter = null;
+      } else if (FILTERABLE_SYSTEMS.includes(code)) {
+        const next = state.satFilter ? new Set(state.satFilter) : new Set();
+        if (next.has(code)) {
+          next.delete(code);
+        } else {
+          next.add(code);
+        }
+        state.satFilter = (next.size === 0 || next.size >= FILTERABLE_SYSTEMS.length) ? null : next;
+      }
       state.selectedKey = null;
       state.hoveredKey = null;
-      document.querySelectorAll("[data-sat-filter]").forEach((item) => {
-        item.classList.toggle("active", item === btn);
-      });
+      saveSatFilter();
+      syncSatFilterUi(state.lastSatellites, state.lastSatellites);
       render();
     });
   });
+
+  elements.satResetFilterBtn?.addEventListener("click", resetSatFilter);
 
   window.satellitesScheduleRender = scheduleRender;
 
@@ -1030,6 +1167,7 @@
     }
   }, 1500);
 
+  syncSatFilterUi([], []);
   initWorldMap();
   initSkyPlot();
   render();

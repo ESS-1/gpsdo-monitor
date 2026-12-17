@@ -13,17 +13,29 @@
   const PRIMARY_SAT_SYSTEMS = ["GPS", "BDS", "GLONASS", "GALILEO"];
 
   function mapTalkerToSystem(talker, prn) {
-    if (talker === "GP") return "GPS";
+    if (talker === "GP") {
+      if (typeof prn === "number" && ((prn >= 33 && prn <= 64) || (prn >= 120 && prn <= 158))) {
+        return "SBAS";
+      }
+      return "GPS";
+    }
     if (talker === "BD" || talker === "GB") return "BDS";
     if (talker === "GL") return "GLONASS";
     if (talker === "GA") return "GALILEO";
     if (talker === "GQ") return "QZSS";
+    if (talker === "GS") return "SBAS";
     if (talker === "GN" && typeof prn === "number") {
       if (prn >= 1 && prn <= 32) return "GPS";
+      if (prn >= 33 && prn <= 64) return "SBAS";
       if (prn >= 65 && prn <= 96) return "GLONASS";
+      if (prn >= 101 && prn <= 119) return "GALILEO";
+      if (prn >= 120 && prn <= 140) return "SBAS";
+      if (prn >= 141 && prn <= 158) return "BDS";
+      if (prn >= 161 && prn <= 192) return "BDS";
       if (prn >= 193 && prn <= 200) return "QZSS";
       if (prn >= 201 && prn <= 263) return "BDS";
       if (prn >= 301 && prn <= 336) return "GALILEO";
+      if (prn >= 401 && prn <= 464) return "BDS";
     }
     return null;
   }
@@ -70,6 +82,8 @@
       numSVBDS: null,
       numSVGLN: null,
       numSVGAL: null,
+      numSVQZSS: null,
+      numSVSBAS: null,
       utcTime: null,
       utcDate: null,
       utcFullDate: null,
@@ -208,14 +222,14 @@
       if (talker === "GL") markSystem("GLONASS", now);
       if (talker === "GA") markSystem("GALILEO", now);
       if (talker === "GQ") markSystem("QZSS", now);
+      if (talker === "GS") markSystem("SBAS", now);
 
       if (sentence === "GSA") {
-        // NMEA 4.10 systemId may appear in field 18: 1=GPS, 2=GLONASS, 3=Galileo, 4/5=BDS
-        let sys = mapTalkerToSystem(talker);
-        if (!sys && fields.length >= 19) {
-          const sysId = parseInt(fields[18], 10);
-          if (sysId === 1) sys = "GPS";
-          else if (sysId === 2) sys = "GLONASS";
+        // NMEA 4.10 systemId may appear in field 18: 1=GPS, 2=GLONASS, 3=Galileo, 4/5=BDS, 6=QZSS
+        let sys = (talker === "GN" || talker === "GP") ? null : mapTalkerToSystem(talker);
+        if (!sys && fields.length >= 19 && /^\d+$/.test(fields[18].trim())) {
+          const sysId = parseInt(fields[18].trim(), 10);
+          if (sysId === 2) sys = "GLONASS";
           else if (sysId === 3) sys = "GALILEO";
           else if (sysId === 4 || sysId === 5) sys = "BDS";
           else if (sysId === 6) sys = "QZSS";
@@ -231,14 +245,15 @@
           markSystem(sys, now);
           recordGsaPrns(sys, prns, now);
         } else {
-          const buckets = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [] };
+          const buckets = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [] };
+          const resolverTalker = talker === "GP" ? "GP" : "GN";
           for (const prn of prns) {
-            const guessed = mapTalkerToSystem("GN", prn);
+            const guessed = mapTalkerToSystem(resolverTalker, prn);
             if (guessed && buckets[guessed]) {
               buckets[guessed].push(prn);
             }
           }
-          for (const key of ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS"]) {
+          for (const key of ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS", "SBAS"]) {
             if (buckets[key].length > 0) {
               markSystem(key, now);
               recordGsaPrns(key, buckets[key], now);
@@ -279,7 +294,7 @@
         if (!Number.isFinite(totalMsgs) || !Number.isFinite(msgNum) || totalMsgs < 1 || msgNum < 1) {
           return;
         }
-        const sys = mapTalkerToSystem(talker);
+        const sys = (talker === "GN" || talker === "GP") ? null : mapTalkerToSystem(talker);
         const builderKey = head;
         if (msgNum === 1 || !state.gsvBuilders[builderKey]) {
           state.gsvBuilders[builderKey] = {
@@ -309,7 +324,7 @@
           });
         }
         if (msgNum >= totalMsgs) {
-          const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [] };
+          const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [] };
           for (const sat of builder.items) {
             if (grouped[sat.system]) {
               grouped[sat.system].push(sat);
@@ -319,7 +334,11 @@
             state.nmeaSatellites[sys] = grouped[sys];
             state.nmeaSatUpdatedAt[sys] = now;
           } else {
-            for (const key of ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS"]) {
+            if (talker === "GP" && builder.items.length === 0) {
+              state.nmeaSatellites.GPS = [];
+              state.nmeaSatUpdatedAt.GPS = now;
+            }
+            for (const key of ["GPS", "BDS", "GLONASS", "GALILEO", "QZSS", "SBAS"]) {
               if (grouped[key].length > 0) {
                 state.nmeaSatellites[key] = grouped[key];
                 state.nmeaSatUpdatedAt[key] = now;
@@ -497,7 +516,7 @@
       if (decoded.type === "NAV-SVINFO") {
         state.lastBinSvinfoAt = now;
         const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] };
-        const usedCounts = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0 };
+        const usedCounts = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0 };
         let totalUsed = 0;
         for (const sat of decoded.data.satellites || []) {
           const targetSys = Object.prototype.hasOwnProperty.call(grouped, sat.system) ? sat.system : "OTHER";
@@ -519,7 +538,9 @@
           gps: usedCounts.GPS,
           bds: usedCounts.BDS,
           glonass: usedCounts.GLONASS,
-          galileo: usedCounts.GALILEO
+          galileo: usedCounts.GALILEO,
+          qzss: usedCounts.QZSS,
+          sbas: usedCounts.SBAS
         };
         state.binSvCountsUpdatedAt = now;
       } else if (decoded.type === "NAV-POSLLH") {
@@ -761,9 +782,9 @@
         return null;
       };
 
-      const gsaCounts = { gps: 0, bds: 0, glonass: 0, galileo: 0 };
+      const gsaCounts = { gps: 0, bds: 0, glonass: 0, galileo: 0, qzss: 0, sbas: 0 };
       let hasGsaCounts = false;
-      for (const [sysKey, prop] of [["GPS", "gps"], ["BDS", "bds"], ["GLONASS", "glonass"], ["GALILEO", "galileo"]]) {
+      for (const [sysKey, prop] of [["GPS", "gps"], ["BDS", "bds"], ["GLONASS", "glonass"], ["GALILEO", "galileo"], ["QZSS", "qzss"], ["SBAS", "sbas"]]) {
         if (state.gsaEpochAt[sysKey] > 0 && now - state.gsaEpochAt[sysKey] <= OBSERVE_WINDOW_MS) {
           let cnt = 0;
           for (const ts of state.gsaUsedAt[sysKey].values()) {
@@ -875,6 +896,16 @@
             : (hasGsaCounts && gsaCounts.galileo > 0
               ? gsaCounts.galileo
               : (svCounts ? svCounts.galileo : null))),
+        numSVQZSS: (svCounts && svCountsFresh)
+          ? svCounts.qzss
+          : (hasGsaCounts && gsaCounts.qzss > 0
+            ? gsaCounts.qzss
+            : (svCounts ? svCounts.qzss : null)),
+        numSVSBAS: (svCounts && svCountsFresh)
+          ? svCounts.sbas
+          : (hasGsaCounts && gsaCounts.sbas > 0
+            ? gsaCounts.sbas
+            : (svCounts ? svCounts.sbas : null)),
         utcTime: state.nmeaFix.utcTime,
         utcDate: state.nmeaFix.utcDate,
         utcFullDate: state.nmeaFix.utcFullDate,

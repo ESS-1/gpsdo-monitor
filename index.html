@@ -45,10 +45,10 @@
 
   <main>
     <nav class="tabs" aria-label="Application views">
-      <button class="tab-button active" type="button" data-tab-target="monitorTab">Monitor</button>
+      <button class="tab-button active" type="button" data-tab-target="monitorTab" aria-current="page">Monitor</button>
       <button class="tab-button" type="button" data-tab-target="terminalTab">Terminal</button>
       <button class="tab-button" type="button" data-tab-target="atgmTab">CASIC (ATGM)</button>
-      <button class="tab-button" type="button" data-tab-target="allystarTab">Allystar</button>
+      <button class="tab-button" type="button" data-tab-target="allystarTab">ASBIN (Allystar)</button>
       <button class="tab-button" type="button" data-tab-target="navigationTab">Navigation</button>
     </nav>
 
@@ -1078,8 +1078,8 @@
           </div>
           <div class="card-actions">
             <button id="allystarApplyNavsatBtn" class="primary" type="button" disabled>Apply CFG-NAVSAT</button>
-            <button id="allystarPresetSingleBandBtn" type="button">GPS+BDS+GAL L1</button>
-            <button id="allystarPresetDualBandBtn" type="button">Dual-band L1+L5</button>
+            <button id="allystarPresetSingleBandBtn" type="button" disabled>GPS+BDS+GAL L1</button>
+            <button id="allystarPresetDualBandBtn" type="button" disabled>Dual-band L1+L5</button>
           </div>
           <div class="action-feedback" data-allystar-card-status="navsat" hidden>
             <strong class="result neutral"></strong>
@@ -1170,9 +1170,9 @@
           <div id="allystarNmeaMsgGrid" class="msg-grid"></div>
           <div class="card-actions">
             <button id="allystarApplyMsgBtn" class="primary" type="button" disabled>Apply CFG-MSG</button>
-            <button id="allystarPresetGpsdoMsgBtn" type="button">GPSDO Minimal</button>
-            <button id="allystarPresetDiagMsgBtn" type="button">Timing + Diag</button>
-            <button id="allystarPresetNavFullMsgBtn" type="button">Nav Full</button>
+            <button id="allystarPresetGpsdoMsgBtn" type="button" disabled>GPSDO Minimal</button>
+            <button id="allystarPresetDiagMsgBtn" type="button" disabled>Timing + Diag</button>
+            <button id="allystarPresetNavFullMsgBtn" type="button" disabled>Nav Full</button>
           </div>
           <div class="action-feedback" data-allystar-card-status="msg" hidden>
             <strong class="result neutral"></strong>
@@ -1352,8 +1352,8 @@
           </div>
           <div class="card-actions">
             <button id="allystarApplyPpsBtn" class="primary" type="button" disabled>Apply CFG-PPS</button>
-            <button id="allystarPresetPps100msBtn" type="button">1 Hz · 100 ms</button>
-            <button id="allystarPresetPps500msBtn" type="button">1 Hz · 50%</button>
+            <button id="allystarPresetPps100msBtn" type="button" disabled>1 Hz · 100 ms</button>
+            <button id="allystarPresetPps500msBtn" type="button" disabled>1 Hz · 50%</button>
           </div>
           <div class="action-feedback" data-allystar-card-status="pps" hidden>
             <strong class="result neutral"></strong>
@@ -1562,17 +1562,25 @@
     </section>
 
     <section id="navigationTab" class="tab-panel">
-      <section class="connection-panel">
-        <div>
-          <h2>GNSS Navigation &amp; Satellites</h2>
-          <div id="satSummary" class="subtitle">Visible: 0 · Used in fix: 0</div>
+      <section class="connection-panel nav-header-panel">
+        <div class="nav-header-main">
+          <div>
+            <h2>GNSS Navigation &amp; Satellites</h2>
+            <div id="satSummary" class="subtitle">Visible: 0 · Used in fix: 0</div>
+          </div>
+          <div class="segmented-group" role="group" aria-label="Filter satellites by constellation (multi-select)">
+            <button class="seg-btn active" type="button" data-sat-filter="ALL" aria-pressed="true">All</button>
+            <button class="seg-btn" type="button" data-sat-filter="GPS" aria-pressed="false">GPS</button>
+            <button class="seg-btn" type="button" data-sat-filter="BDS" aria-pressed="false">BDS</button>
+            <button class="seg-btn" type="button" data-sat-filter="GLONASS" aria-pressed="false">GLONASS</button>
+            <button class="seg-btn" type="button" data-sat-filter="GALILEO" aria-pressed="false">Galileo</button>
+            <button class="seg-btn" type="button" data-sat-filter="QZSS" aria-pressed="false">QZSS</button>
+            <button class="seg-btn" type="button" data-sat-filter="SBAS" aria-pressed="false">SBAS</button>
+          </div>
         </div>
-        <div class="segmented-group" role="group" aria-label="Filter satellites by constellation">
-          <button class="seg-btn active" type="button" data-sat-filter="ALL">All</button>
-          <button class="seg-btn" type="button" data-sat-filter="GPS">GPS</button>
-          <button class="seg-btn" type="button" data-sat-filter="BDS">BDS</button>
-          <button class="seg-btn" type="button" data-sat-filter="GLONASS">GLONASS</button>
-          <button class="seg-btn" type="button" data-sat-filter="GALILEO">Galileo</button>
+        <div id="satFilterBanner" class="sat-filter-banner" role="status" hidden>
+          <span id="satFilterBannerText"></span>
+          <button id="satResetFilterBtn" class="small-button" type="button">Show all</button>
         </div>
       </section>
 
@@ -1656,6 +1664,14 @@
             <span class="skyplot-legend-item">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="1.5" fill="#7c3aed"/></svg>
               Galileo
+            </span>
+            <span class="skyplot-legend-item">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#db2777"/></svg>
+              QZSS
+            </span>
+            <span class="skyplot-legend-item">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><polygon points="7,1 13,7 7,13 1,7" fill="#64748b"/></svg>
+              SBAS
             </span>
             <span class="skyplot-legend-sep" aria-hidden="true">·</span>
             <span class="skyplot-legend-item">

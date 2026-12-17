@@ -345,7 +345,6 @@
         if (b0 === CASIC_SYNC_1) {
           if (rem === 1) {
             if (isFinal) {
-              textBytes.push(b0);
               consumeQueue(1);
               continue;
             }
@@ -367,7 +366,6 @@
         if (b0 === UBX_SYNC_1) {
           if (rem === 1) {
             if (isFinal) {
-              textBytes.push(b0);
               consumeQueue(1);
               continue;
             }
@@ -389,7 +387,6 @@
         if (b0 === ASBIN_SYNC_1) {
           if (rem === 1) {
             if (isFinal) {
-              textBytes.push(b0);
               consumeQueue(1);
               continue;
             }
