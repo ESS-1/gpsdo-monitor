@@ -129,6 +129,7 @@
       binSatellites: { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] },
       binSatUpdatedAt: { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0, OTHER: 0 },
       lastBinSvinfoAt: 0,
+      lastUbxNavSatAt: 0,
       hwModel: "",
       swVersion: "",
       antennaStatus: "",
@@ -147,8 +148,14 @@
       clockUpdatedAt: 0,
       timTp: null,
       timTpUpdatedAt: 0,
+      timTm2: null,
+      timTm2UpdatedAt: 0,
       navSvin: null,
       navSvinUpdatedAt: 0,
+      navTimels: null,
+      navTimelsUpdatedAt: 0,
+      ubxRf: null,
+      ubxRfUpdatedAt: 0,
       nmeaFix: makeEmptyFixState(),
       binPv: makeEmptyFixState(),
       binPvUpdatedAt: 0,
@@ -199,11 +206,11 @@
           if (/^(?:IC=|MOD=|HW=|HW\s+)/i.test(text)) {
             state.hwModel = text;
             updateVersionText();
-          } else if (/^(?:SW=|FWVER=|ROM CORE\b)/i.test(text)) {
+          } else if (/^(?:SW=|FWVER=|ROM CORE\b|ROM BASE\b)/i.test(text)) {
             state.swVersion = text;
             updateVersionText();
-          } else if (/^ANTENNA\b/i.test(text)) {
-            state.antennaStatus = text;
+          } else if (/^ANTENNA\b/i.test(text) || /^ANTSTATUS=/i.test(text)) {
+            state.antennaStatus = text.replace(/^ANTSTATUS=/i, "ANTENNA ");
           } else if (/^MO=[GBRE]+$/i.test(text)) {
             const mo = text.slice(3).toUpperCase();
             state.operatingMode = {
@@ -834,6 +841,253 @@
       }
     }
 
+    function mapUbxFixToPosValid(pvt) {
+      if (!pvt) return 0;
+      if (pvt.fixType === 5) return 9; // Time Only
+      if (!pvt.gnssFixOk && pvt.fixType === 0) return 0;
+      if (pvt.fixType === 1) return 4; // DR
+      if (pvt.fixType === 2) return 6; // 2D
+      if (pvt.fixType === 3) return 7; // 3D
+      if (pvt.fixType === 4) return 8; // GNSS+DR
+      return pvt.gnssFixOk ? 7 : 0;
+    }
+
+    function feedUbxDecoded(decoded, now) {
+      if (decoded.type === "NAV-SAT" || decoded.type === "NAV-SVINFO") {
+        const isNavSat = decoded.type === "NAV-SAT";
+        if (!isNavSat && state.lastUbxNavSatAt > 0 && now - state.lastUbxNavSatAt <= OBSERVE_WINDOW_MS) {
+          return;
+        }
+        if (isNavSat) {
+          state.lastUbxNavSatAt = now;
+        }
+        state.lastBinSvinfoAt = now;
+        const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] };
+        const usedCounts = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0 };
+        let totalUsed = 0;
+        for (const sat of decoded.data.satellites || []) {
+          const targetSys = Object.prototype.hasOwnProperty.call(grouped, sat.system) ? sat.system : "OTHER";
+          grouped[targetSys].push({ ...sat, system: targetSys, source: "UBX" });
+          markSystem(targetSys, now);
+          if (sat.used) {
+            if (Object.prototype.hasOwnProperty.call(usedCounts, targetSys)) {
+              usedCounts[targetSys] += 1;
+            }
+            totalUsed += 1;
+          }
+        }
+        for (const sys of ALL_SAT_SYSTEMS) {
+          state.binSatellites[sys] = grouped[sys];
+          state.binSatUpdatedAt[sys] = now;
+        }
+        state.binSvCounts = {
+          total: totalUsed,
+          gps: usedCounts.GPS,
+          bds: usedCounts.BDS,
+          glonass: usedCounts.GLONASS,
+          galileo: usedCounts.GALILEO,
+          qzss: usedCounts.QZSS,
+          sbas: usedCounts.SBAS
+        };
+        state.binSvCountsUpdatedAt = now;
+      } else if (decoded.type === "NAV-PVT") {
+        const pv = decoded.data;
+        const posValid = mapUbxFixToPosValid(pv);
+        state.binPvUpdatedAt = now;
+        state.binPvSource = "UBX NAV-PVT";
+        state.binPv.updatedAt = now;
+        state.binPv.iTOW = Number.isFinite(pv.iTOW) ? pv.iTOW : state.binPv.iTOW;
+        state.binPv.posValid = posValid;
+        state.binPv.velValid = pv.gnssFixOk && pv.fixType >= 1 && pv.fixType <= 4 ? 1 : 0;
+        state.binPv.fixQuality = posValid;
+        state.binPv.ubxFixType = pv.fixType;
+        state.binPv.ubxDiffSoln = pv.diffSoln;
+        state.binPv.ubxCarrSoln = pv.carrSoln;
+        state.binPv.satsUsed = pv.numSV;
+        state.binPv.pDop = pv.pDop;
+        if (pv.gnssFixOk || pv.fixType >= 2) {
+          state.binPv.lat = pv.lat;
+          state.binPv.lon = pv.lon;
+          state.binPv.height = pv.height;
+          state.binPv.alt = pv.alt;
+          state.binPv.sepGeoid = pv.sepGeoid;
+          state.binPv.hAcc = pv.hAcc;
+          state.binPv.vAcc = pv.vAcc;
+          state.binPv.velN = pv.velN;
+          state.binPv.velE = pv.velE;
+          state.binPv.velU = pv.velU;
+          state.binPv.speed2D = pv.speed2D;
+          state.binPv.speed3D = pv.speed3D;
+          state.binPv.heading = pv.heading;
+          state.binPv.sAcc = pv.sAcc;
+          state.binPv.cAcc = pv.cAcc;
+        }
+        const validCalendar =
+          Number.isFinite(pv.year) && pv.year >= 1980 && pv.year <= 2199 &&
+          Number.isFinite(pv.month) && pv.month >= 1 && pv.month <= 12 &&
+          Number.isFinite(pv.day) && pv.day >= 1 && pv.day <= 31;
+        const hasDedicatedUtc = state.timeUtc && state.timeUtc.source !== "UBX NAV-PVT" && (now - state.timeUtcUpdatedAt <= 2500);
+        if (validCalendar && !hasDedicatedUtc) {
+          state.timeUtc = {
+            iTOW: pv.iTOW,
+            tAccNs: pv.tAcc,
+            nano: pv.nano,
+            ms: Math.max(0, Math.min(999, Math.round(pv.nano / 1e6))),
+            year: pv.year,
+            month: pv.month,
+            day: pv.day,
+            hour: pv.hour,
+            min: pv.min,
+            sec: pv.sec,
+            valid: pv.valid,
+            protocol: "UBX",
+            source: "UBX NAV-PVT"
+          };
+          state.timeUtcUpdatedAt = now;
+        }
+      } else if (decoded.type === "NAV-POSLLH") {
+        const pos = decoded.data;
+        const valid = Math.abs(pos.lat) > 1e-6 || Math.abs(pos.lon) > 1e-6;
+        state.binPvUpdatedAt = now;
+        if (!state.binPvSource) state.binPvSource = "UBX NAV-POSLLH";
+        state.binPv.updatedAt = now;
+        state.binPv.iTOW = Number.isFinite(pos.iTOW) ? pos.iTOW : state.binPv.iTOW;
+        if (valid) {
+          state.binPv.lat = pos.lat;
+          state.binPv.lon = pos.lon;
+          state.binPv.height = pos.height;
+          state.binPv.sepGeoid = pos.sepGeoid;
+          state.binPv.alt = pos.alt;
+          state.binPv.hAcc = pos.hAcc;
+          state.binPv.vAcc = pos.vAcc;
+          if (state.binPv.posValid === null || state.binPv.posValid === 0) {
+            state.binPv.posValid = 7;
+            state.binPv.fixQuality = 7;
+          }
+        }
+      } else if (decoded.type === "NAV-POSECEF") {
+        const ecef = decoded.data;
+        if (!state.binSol) state.binSol = makeEmptyFixState();
+        state.binSol.iTOW = Number.isFinite(ecef.iTOW) ? ecef.iTOW : state.binSol.iTOW;
+        state.binSol.ecefX = ecef.ecefX;
+        state.binSol.ecefY = ecef.ecefY;
+        state.binSol.ecefZ = ecef.ecefZ;
+        state.binSol.pAcc = ecef.pAcc;
+        state.binSolUpdatedAt = now;
+        state.binSolSource = "UBX NAV-POSECEF";
+      } else if (decoded.type === "NAV-VELECEF") {
+        const vel = decoded.data;
+        if (!state.binSol) state.binSol = makeEmptyFixState();
+        state.binSol.iTOW = Number.isFinite(vel.iTOW) ? vel.iTOW : state.binSol.iTOW;
+        state.binSol.ecefVX = vel.ecefVX;
+        state.binSol.ecefVY = vel.ecefVY;
+        state.binSol.ecefVZ = vel.ecefVZ;
+        state.binSol.sAcc = vel.sAcc;
+        state.binSolUpdatedAt = now;
+        if (!state.binSolSource) state.binSolSource = "UBX NAV-VELECEF";
+      } else if (decoded.type === "NAV-SOL") {
+        const sol = decoded.data;
+        const posValid = mapUbxFixToPosValid(sol);
+        if (!state.binSol) state.binSol = makeEmptyFixState();
+        state.binSol.iTOW = Number.isFinite(sol.iTOW) ? sol.iTOW : state.binSol.iTOW;
+        state.binSol.posValid = posValid;
+        state.binSol.velValid = sol.gnssFixOk && sol.fixType >= 1 && sol.fixType <= 4 ? 1 : 0;
+        state.binSol.fixQuality = posValid;
+        state.binSol.numSV = sol.numSV;
+        state.binSol.pDop = sol.pDop;
+        state.binSol.ecefX = sol.ecefX;
+        state.binSol.ecefY = sol.ecefY;
+        state.binSol.ecefZ = sol.ecefZ;
+        state.binSol.pAcc = sol.pAcc;
+        state.binSol.ecefVX = sol.ecefVX;
+        state.binSol.ecefVY = sol.ecefVY;
+        state.binSol.ecefVZ = sol.ecefVZ;
+        state.binSol.sAcc = sol.sAcc;
+        state.binSolUpdatedAt = now;
+        state.binSolSource = "UBX NAV-SOL";
+        const pvtFresh = state.binPvSource === "UBX NAV-PVT" && state.binPvUpdatedAt > 0 && (now - state.binPvUpdatedAt <= OBSERVE_WINDOW_MS);
+        if (!pvtFresh) {
+          state.binPv.posValid = posValid;
+          state.binPv.fixQuality = posValid;
+          state.binPv.ubxFixType = sol.fixType;
+          state.binPv.ubxDiffSoln = sol.diffSoln;
+          state.binPv.satsUsed = sol.numSV;
+          state.binPv.pDop = sol.pDop;
+        }
+      } else if (decoded.type === "NAV-STATUS") {
+        const st = decoded.data;
+        const posValid = mapUbxFixToPosValid(st);
+        const pvtFresh = state.binPvSource === "UBX NAV-PVT" && state.binPvUpdatedAt > 0 && (now - state.binPvUpdatedAt <= OBSERVE_WINDOW_MS);
+        if (!pvtFresh) {
+          state.binPv.posValid = posValid;
+          state.binPv.fixQuality = posValid;
+          state.binPv.ubxFixType = st.fixType;
+          state.binPv.ubxDiffSoln = st.diffSoln;
+          if (!state.binSol) state.binSol = makeEmptyFixState();
+          state.binSol.posValid = posValid;
+          state.binSolUpdatedAt = now;
+          if (!state.binSolSource) state.binSolSource = "UBX NAV-STATUS";
+        }
+      } else if (decoded.type === "NAV-VELNED") {
+        const vn = decoded.data;
+        const pvtFresh = state.binPvSource === "UBX NAV-PVT" && state.binPvUpdatedAt > 0 && (now - state.binPvUpdatedAt <= OBSERVE_WINDOW_MS);
+        if (!pvtFresh) {
+          state.binPv.velN = vn.velN;
+          state.binPv.velE = vn.velE;
+          state.binPv.velU = vn.velU;
+          state.binPv.speed2D = vn.speed2D;
+          state.binPv.speed3D = vn.speed3D;
+          state.binPv.heading = vn.heading;
+          state.binPv.sAcc = vn.sAcc;
+          state.binPv.cAcc = vn.cAcc;
+          state.binPv.velValid = 1;
+          state.binPvUpdatedAt = now;
+          if (!state.binPvSource) state.binPvSource = "UBX NAV-VELNED";
+        }
+      } else if (decoded.type === "NAV-DOP") {
+        state.dop = decoded.data;
+        state.dopUpdatedAt = now;
+      } else if (decoded.type === "NAV-TIMEUTC") {
+        state.timeUtc = { ...decoded.data, protocol: "UBX" };
+        state.timeUtcUpdatedAt = now;
+      } else if (decoded.type === "NAV-TIMELS") {
+        state.navTimels = { ...decoded.data, protocol: "UBX" };
+        state.navTimelsUpdatedAt = now;
+      } else if (decoded.type === "NAV-CLOCK") {
+        state.clock = { ...decoded.data, protocol: "UBX" };
+        state.clockUpdatedAt = now;
+      } else if (decoded.type === "TIM-TP") {
+        state.timTp = { ...decoded.data, protocol: "UBX" };
+        state.timTpUpdatedAt = now;
+      } else if (decoded.type === "TIM-TM2") {
+        state.timTm2 = { ...decoded.data, protocol: "UBX" };
+        state.timTm2UpdatedAt = now;
+      } else if (decoded.type === "NAV-SVIN") {
+        state.navSvin = { ...decoded.data, source: "NAV-SVIN", protocol: "UBX" };
+        state.navSvinUpdatedAt = now;
+      } else if (decoded.type === "TIM-SVIN") {
+        const hasFreshNavSvin = state.navSvin?.source === "NAV-SVIN" && state.navSvinUpdatedAt > 0 && (now - state.navSvinUpdatedAt <= OBSERVE_WINDOW_MS);
+        if (!hasFreshNavSvin) {
+          state.navSvin = { ...decoded.data, source: "TIM-SVIN", protocol: "UBX" };
+          state.navSvinUpdatedAt = now;
+        }
+      } else if (decoded.type === "MON-HW" || decoded.type === "MON-RF") {
+        state.ubxRf = { ...decoded.data, protocol: "UBX" };
+        state.ubxRfUpdatedAt = now;
+        if (decoded.data.aStatusName) {
+          state.antennaStatus = `ANTENNA ${decoded.data.aStatusName}`;
+        }
+      } else if (decoded.type === "MON-VER") {
+        if (decoded.data.mod || decoded.data.hwVersion) {
+          state.hwModel = decoded.data.mod || decoded.data.hwVersion;
+        }
+        if (decoded.data.fwVersion || decoded.data.swVersion) {
+          state.swVersion = decoded.data.fwVersion || decoded.data.swVersion;
+        }
+        updateVersionText();
+      }
+    }
+
     function feedBinaryDecoded(decoded) {
       if (!decoded) return;
       const now = Date.now();
@@ -843,6 +1097,10 @@
       }
       if (decoded.protocol === "ASBIN") {
         feedAsbinDecoded(decoded, now);
+        return;
+      }
+      if (decoded.protocol === "UBX") {
+        feedUbxDecoded(decoded, now);
         return;
       }
       feedCasicDecoded(decoded, now);
@@ -879,7 +1137,7 @@
         for (const sat of list) {
           const usedTs = state.gsaUsedAt[sys]?.get(sat.svid) || 0;
           const used =
-            sat.source === "CASIC" || sat.source === "ASBIN"
+            sat.source === "CASIC" || sat.source === "ASBIN" || sat.source === "UBX"
               ? sat.used
               : now - usedTs <= OBSERVE_WINDOW_MS;
           const prRes =
@@ -993,6 +1251,8 @@
         cAcc: pick("cAcc"),
         fixQuality: pick("fixQuality"),
         gsaFixType: state.nmeaFix.gsaFixType,
+        ubxDiffSoln: state.binPv.ubxDiffSoln ?? false,
+        ubxCarrSoln: state.binPv.ubxCarrSoln ?? 0,
         posValid: pvFresh ? state.binPv.posValid : (sol ? sol.posValid : state.binPv.posValid),
         velValid: pvFresh ? state.binPv.velValid : (sol ? sol.velValid : state.binPv.velValid),
         satsUsed: (svCounts && svCountsFresh)
@@ -1105,11 +1365,29 @@
           updatedAt: state.timTpUpdatedAt,
           active: state.timTpUpdatedAt > 0 && now - state.timTpUpdatedAt <= OBSERVE_WINDOW_MS
         },
+        timTm2: {
+          ...(state.timTm2 || {}),
+          hasData: Boolean(state.timTm2),
+          updatedAt: state.timTm2UpdatedAt,
+          active: state.timTm2UpdatedAt > 0 && now - state.timTm2UpdatedAt <= OBSERVE_WINDOW_MS
+        },
         navSvin: {
           ...(state.navSvin || {}),
           hasData: Boolean(state.navSvin),
           updatedAt: state.navSvinUpdatedAt,
           active: state.navSvinUpdatedAt > 0 && now - state.navSvinUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        navTimels: {
+          ...(state.navTimels || {}),
+          hasData: Boolean(state.navTimels),
+          updatedAt: state.navTimelsUpdatedAt,
+          active: state.navTimelsUpdatedAt > 0 && now - state.navTimelsUpdatedAt <= OBSERVE_WINDOW_MS
+        },
+        ubxRf: {
+          ...(state.ubxRf || {}),
+          hasData: Boolean(state.ubxRf),
+          updatedAt: state.ubxRfUpdatedAt,
+          active: state.ubxRfUpdatedAt > 0 && now - state.ubxRfUpdatedAt <= OBSERVE_WINDOW_MS
         },
         fix
       };
@@ -1131,6 +1409,7 @@
       state.binSatellites = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [], OTHER: [] };
       state.binSatUpdatedAt = { GPS: 0, BDS: 0, GLONASS: 0, GALILEO: 0, QZSS: 0, SBAS: 0, OTHER: 0 };
       state.lastBinSvinfoAt = 0;
+      state.lastUbxNavSatAt = 0;
       state.hwModel = "";
       state.swVersion = "";
       state.antennaStatus = "";
@@ -1149,8 +1428,14 @@
       state.clockUpdatedAt = 0;
       state.timTp = null;
       state.timTpUpdatedAt = 0;
+      state.timTm2 = null;
+      state.timTm2UpdatedAt = 0;
       state.navSvin = null;
       state.navSvinUpdatedAt = 0;
+      state.navTimels = null;
+      state.navTimelsUpdatedAt = 0;
+      state.ubxRf = null;
+      state.ubxRfUpdatedAt = 0;
       state.nmeaFix = makeEmptyFixState();
       state.binPv = makeEmptyFixState();
       state.binPvUpdatedAt = 0;
@@ -1202,9 +1487,15 @@
       5: "Quick Fix",
       6: "2D Fix",
       7: "3D Fix",
-      8: "GNSS+DR"
+      8: "GNSS+DR",
+      9: "Time Only (Fixed)"
     };
     if (fix && (fix.pvActive || fix.solActive) && fix.posValid !== null && fix.posValid !== undefined) {
+      if (fix.ubxCarrSoln === 2) return "RTK Fix";
+      if (fix.ubxCarrSoln === 1) return "RTK Float";
+      if (fix.ubxDiffSoln && fix.posValid >= 6 && fix.posValid <= 8) {
+        return `DGPS (${pvMap[fix.posValid]})`;
+      }
       return pvMap[fix.posValid] || `Valid (${fix.posValid})`;
     }
     if (fix && fix.fixQuality !== null && fix.fixQuality !== undefined) {

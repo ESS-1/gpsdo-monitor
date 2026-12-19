@@ -59,6 +59,7 @@ function activateTab(tabId, persist) {
   }
   window.onGpsdoTabChange?.(tabId);
   window.onAllystarTabChange?.(tabId);
+  window.onUbloxTabChange?.(tabId);
   window.satellitesOnTabChange?.(tabId);
   return true;
 }
@@ -135,6 +136,7 @@ function makeStats() {
     lastUbxClassId: "",
     lastAsbinClassId: "",
     asbinModelHint: null,
+    ubxModelHint: null,
     nmeaModuleHint: null,
     nmeaModuleSpecific: false,
     nmeaHintReason: ""
@@ -150,6 +152,7 @@ function resetData() {
   window.GnssTracker?.sharedTracker?.reset();
   window.onGpsdoDataReset?.(true);
   window.onAllystarDataReset?.(true);
+  window.onUbloxDataReset?.(true);
   window.satellitesOnDataReset?.();
 }
 
@@ -372,6 +375,7 @@ function handleLine(line) {
   window.GnssTracker?.sharedTracker?.feedNmeaPayload(nmea.payload);
   window.onGpsdoNmeaFrame?.(nmea.payload, nmea.frame, true);
   window.onAllystarNmeaFrame?.(nmea.payload, nmea.frame, true);
+  window.onUbloxNmeaFrame?.(nmea.payload, nmea.frame, true);
   window.satellitesScheduleRender?.();
 
   if (!nmea.payload.startsWith("PGDOS,")) {
@@ -432,12 +436,22 @@ function handleBinaryFrame(frame) {
     if (decoded?.type === "MON-VER" && decoded.data?.hwVersion) {
       state.stats.asbinModelHint = decoded.data.hwVersion;
     }
+  } else if (frame.protocol === "UBX") {
+    decoded = window.UbxProtocol?.decodeBinaryFrame(frame) || null;
+    if (decoded?.type === "MON-VER") {
+      const verHint = decoded.data?.mod || decoded.data?.hwVersion || decoded.data?.fwVersion;
+      if (verHint) {
+        state.stats.ubxModelHint = verHint;
+      }
+    }
   }
   if (decoded) {
     window.GnssTracker?.sharedTracker?.feedBinaryDecoded(decoded);
   }
   if (frame.protocol === "ASBIN") {
     window.onAllystarBinaryFrame?.(frame, decoded);
+  } else if (frame.protocol === "UBX") {
+    window.onUbloxBinaryFrame?.(frame, decoded);
   } else {
     window.onGpsdoBinaryFrame?.(frame, decoded);
   }
@@ -575,6 +589,7 @@ function resolveBinarySummary() {
     asbinInvalid,
     nmeaValid,
     asbinModelHint,
+    ubxModelHint,
     nmeaModuleHint,
     nmeaModuleSpecific,
     nmeaHintReason
@@ -635,7 +650,10 @@ function resolveBinarySummary() {
     }
     moduleTone = "tone-good";
   } else if (ubxValid > 0) {
-    if (nmeaModuleSpecific && nmeaModuleHint) {
+    if (ubxModelHint) {
+      moduleLabel = ubxModelHint;
+      moduleDetail = "Detected via UBX MON-VER";
+    } else if (nmeaModuleSpecific && nmeaModuleHint) {
       moduleLabel = nmeaModuleHint;
       moduleDetail = `Detected via ${nmeaHintReason} + UBX`;
     } else {
@@ -1031,6 +1049,7 @@ async function connectSerial() {
     window.terminalSetConnectionStatus?.(false, "Web Serial unavailable", "");
     window.onGpsdoConnectionChange?.(false, "Web Serial unavailable");
     window.onAllystarConnectionChange?.(false, "Web Serial unavailable");
+    window.onUbloxConnectionChange?.(false, "Web Serial unavailable");
     return;
   }
   if (state.serialActive || state.serialConnecting) {
@@ -1061,6 +1080,7 @@ async function connectSerial() {
     window.terminalSetConnectionStatus?.(true, connLabel, portInfoText);
     window.onGpsdoConnectionChange?.(true, fullConnLabel);
     window.onAllystarConnectionChange?.(true, fullConnLabel);
+    window.onUbloxConnectionChange?.(true, fullConnLabel);
     window.satellitesOnConnectionChange?.(true);
     render();
     readSerialLoop();
@@ -1074,6 +1094,7 @@ async function connectSerial() {
       window.terminalSetConnectionStatus?.(false, "Disconnected", "");
       window.onGpsdoConnectionChange?.(false, "Disconnected");
       window.onAllystarConnectionChange?.(false, "Disconnected");
+      window.onUbloxConnectionChange?.(false, "Disconnected");
       window.satellitesOnConnectionChange?.(false);
     }
     setInputStatus(error.name === "NotFoundError" ? "Serial not selected" : "Serial error", "");
@@ -1098,6 +1119,7 @@ async function readSerialLoop() {
       window.terminalSetConnectionStatus?.(false, "Read error", "");
       window.onGpsdoConnectionChange?.(false, "Read error");
       window.onAllystarConnectionChange?.(false, "Read error");
+      window.onUbloxConnectionChange?.(false, "Read error");
       window.satellitesOnConnectionChange?.(false);
     }
   } finally {
@@ -1153,6 +1175,7 @@ async function closeSerial() {
   window.terminalSetConnectionStatus?.(false, "Disconnected", "");
   window.onGpsdoConnectionChange?.(false, "Disconnected");
   window.onAllystarConnectionChange?.(false, "Disconnected");
+  window.onUbloxConnectionChange?.(false, "Disconnected");
   window.satellitesOnConnectionChange?.(false);
   render();
 }

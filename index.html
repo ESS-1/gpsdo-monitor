@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GPSDO Monitor</title>
-  <meta name="description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX/ASBIN), terminal, and CASIC / Allystar GNSS module configurators for GPSDO.">
+  <meta name="description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX/ASBIN), terminal, and CASIC / Allystar / u-blox GNSS module configurators for GPSDO.">
   <meta property="og:title" content="GPSDO Monitor">
-  <meta property="og:description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX/ASBIN), terminal, and CASIC / Allystar GNSS module configurators for GPSDO.">
+  <meta property="og:description" content="Web Serial telemetry monitor, binary protocol analyzer (CASIC/UBX/ASBIN), terminal, and CASIC / Allystar / u-blox GNSS module configurators for GPSDO.">
   <meta property="og:type" content="website">
   <link rel="stylesheet" href="styles.css">
   <script src="protocol-stream.js" defer></script>
   <script src="gnss-tracker.js" defer></script>
   <script src="casic.js" defer></script>
   <script src="allystar.js" defer></script>
+  <script src="ubx.js" defer></script>
   <script src="app.js" defer></script>
   <script src="terminal.js" defer></script>
   <script src="serial-logger.js" defer></script>
@@ -21,6 +22,8 @@
   <script src="casic-profile.js" defer></script>
   <script src="allystar-tab.js" defer></script>
   <script src="allystar-profile.js" defer></script>
+  <script src="ubx-tab.js" defer></script>
+  <script src="ubx-profile.js" defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -49,6 +52,7 @@
       <button class="tab-button" type="button" data-tab-target="terminalTab">Terminal</button>
       <button class="tab-button" type="button" data-tab-target="atgmTab">CASIC (ATGM)</button>
       <button class="tab-button" type="button" data-tab-target="allystarTab">ASBIN (Allystar)</button>
+      <button class="tab-button" type="button" data-tab-target="ubloxTab">UBX (u-blox)</button>
       <button class="tab-button" type="button" data-tab-target="navigationTab">Navigation</button>
     </nav>
 
@@ -228,6 +232,7 @@
             <button id="terminalLoadHotStartBtn" type="button">Load hot start</button>
             <button id="terminalLoadPollPrtBtn" type="button">Load CFG-PRT poll</button>
             <button id="terminalLoadAsbinMonVerBtn" type="button">Load ASBIN MON-VER</button>
+            <button id="terminalLoadUbxMonVerBtn" type="button">Load UBX MON-VER</button>
             <button id="terminalClearLogBtn" type="button">Clear log</button>
           </div>
         </div>
@@ -238,6 +243,7 @@
               <option value="payload" selected>NMEA payload, auto checksum</option>
               <option value="casic">CASIC binary (hex: cls id [payload])</option>
               <option value="asbin">ASBIN binary (hex: cls id [payload])</option>
+              <option value="ubx">UBX binary (hex: cls id [payload])</option>
               <option value="raw">Raw command line</option>
             </select>
           </label>
@@ -1566,6 +1572,880 @@
           </div>
         </div>
       </dialog>
+    </section>
+
+    <section id="ubloxTab" class="tab-panel">
+      <section class="connection-panel atgm-header-panel">
+        <div class="atgm-header-main">
+          <div>
+            <h2>u-blox GNSS &amp; GPSDO Control (UBX)</h2>
+            <div class="subtitle">Classic M6–M8 (CFG-*) &amp; M9/M10 Key-Value (CFG-VALGET / VALSET) over serial or GPSDO bridge</div>
+          </div>
+          <div class="button-row wrap-row">
+            <label class="terminal-limit-control">
+              <span>Protocol Mode</span>
+              <select id="ubloxGenSelect" aria-label="u-blox configuration protocol generation">
+                <option value="auto" selected>Auto (by MON-VER)</option>
+                <option value="legacy">Classic M6–M8 (CFG-*)</option>
+                <option value="val">Gen 9/10 (CFG-VAL*)</option>
+              </select>
+            </label>
+            <span id="ubloxValLayerWrap" class="button-row wrap-row" hidden>
+              <label class="terminal-limit-control">
+                <span>Read Layer</span>
+                <select id="ubloxValGetLayer" aria-label="CFG-VALGET read memory layer">
+                  <option value="0" selected>RAM (Active)</option>
+                  <option value="1">BBR</option>
+                  <option value="2">Flash</option>
+                  <option value="7">Default</option>
+                </select>
+              </label>
+              <label class="terminal-limit-control">
+                <span>Write Layers</span>
+                <select id="ubloxValLayers" aria-label="CFG-VALSET memory layers">
+                  <option value="7" selected>RAM + BBR + Flash</option>
+                  <option value="3">RAM + BBR</option>
+                  <option value="1">RAM only (volatile)</option>
+                </select>
+              </label>
+              <button id="ubloxValdelBtn" class="danger-button small-button" type="button" disabled title="Delete saved configuration keys from BBR/Flash (CFG-VALDEL)">VALDEL BBR/Flash</button>
+            </span>
+            <button id="ubloxReadBtn" type="button" disabled>Read settings</button>
+            <button id="ubloxSaveBbrBtn" class="primary small-button" type="button" disabled title="Save config to Battery-Backed RAM / NVRAM (CFG-CFG deviceMask=0x01)">Save BBR</button>
+            <button id="ubloxSaveEepromBtn" class="primary small-button" type="button" disabled title="Save config to external I2C EEPROM, e.g. NEO-6M (CFG-CFG deviceMask=0x04)">Save EEPROM</button>
+            <button id="ubloxSaveFlashBtn" class="primary small-button" type="button" disabled title="Save config to internal Flash (CFG-CFG deviceMask=0x02)">Save Flash</button>
+            <button id="ubloxLoadCfgBtn" type="button" disabled>Load (CFG-CFG)</button>
+            <button id="ubloxClearCfgBtn" class="danger-button" type="button" disabled>Revert Defaults</button>
+            <span class="profile-actions-sep" aria-hidden="true"></span>
+            <button id="ubloxExportJsonBtn" type="button">Export JSON</button>
+            <button id="ubloxImportJsonBtn" type="button">Import JSON</button>
+            <input id="ubloxImportJsonFile" type="file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <div class="action-feedback header-feedback" data-ublox-card-status="header" hidden>
+          <strong class="result neutral"></strong>
+          <span class="summary-subtext"></span>
+        </div>
+        <div id="ubloxProfileBanner" class="profile-import-banner" hidden>
+          <span id="ubloxProfileBannerText"></span>
+          <button id="ubloxClearProfileMarksBtn" class="small-button" type="button">Clear marks</button>
+        </div>
+      </section>
+
+      <section class="status-strip" aria-label="u-blox GNSS status summary">
+        <div class="summary-item">
+          <span class="summary-label">Module / Firmware (MON-VER)</span>
+          <strong id="ubloxVersionValue">--</strong>
+          <span id="ubloxFixSummary" class="summary-subtext">Fix: waiting</span>
+          <span id="ubloxModuleMeta" class="summary-subtext">PROTVER: -- · Gen: auto</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Serial Port (PRT / UART1)</span>
+          <strong id="ubloxProtoSummary">Unknown</strong>
+          <span id="ubloxPortBaud" class="summary-subtext">Baud: --</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Constellations (GNSS / SIGNAL)</span>
+          <strong id="ubloxConstellationSummary">--</strong>
+          <span id="ubloxConstellationDetail" class="summary-subtext">Waiting for stream or poll</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Last Command / Queue</span>
+          <strong id="ubloxCmdStatus" class="result neutral">Idle</strong>
+          <span id="ubloxCmdDetail" class="summary-subtext">Connect port to configure</span>
+        </div>
+      </section>
+
+      <div id="ubloxBaudWarning" class="warning-banner" hidden></div>
+
+      <section class="panel-card timing-panel" aria-label="u-blox timing, survey-in, and RF diagnostics">
+        <div class="section-heading">
+          <div>
+            <h2>1PPS, Timing, Survey-In &amp; RF Diagnostics</h2>
+            <span class="muted">NAV-CLOCK · TIMEGPS · TIMELS · SBAS · TIM-TP/TM2/TOS/VRFY/FCHG · SVIN · MON-HW/HW2/IO/MSGPP/BUF/RF</span>
+          </div>
+          <div class="button-row wrap-row">
+            <button id="ubloxPollTimingBtn" class="small-button" type="button" disabled>Poll Timing</button>
+            <button id="ubloxPollM8tDiagBtn" class="small-button" type="button" disabled>Poll M8T Diag</button>
+            <button id="ubloxPollSvinBtn" class="small-button" type="button" disabled>Poll SVIN</button>
+            <button id="ubloxPollRfBtn" class="small-button" type="button" disabled>Poll Antenna/RF</button>
+            <strong id="ubloxTimingStreamState" class="result neutral">Idle</strong>
+          </div>
+        </div>
+        <div class="timing-grid timing-grid-3">
+          <div class="summary-item">
+            <span class="summary-label">Clock Bias &amp; Drift</span>
+            <strong id="ubloxClkDriftValue">--</strong>
+            <span id="ubloxClkDriftDetail" class="summary-subtext">NAV-CLOCK (01:22)</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Time / Freq Accuracy (1σ)</span>
+            <strong id="ubloxClkAccValue">--</strong>
+            <span id="ubloxClkAccDetail" class="summary-subtext">tAcc / fAcc</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">1PPS Quantization (TIM-TP)</span>
+            <strong id="ubloxTpQerrValue">--</strong>
+            <span id="ubloxTpQerrDetail" class="summary-subtext">TIM-TP (0D:01) · qErr in ns &amp; ps</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">External Time Mark (TIM-TM2)</span>
+            <strong id="ubloxTm2Value">--</strong>
+            <span id="ubloxTm2Detail" class="summary-subtext">EXTINT pulse timestamps</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Receiver UTC Time</span>
+            <strong id="ubloxTimeUtcValue">--</strong>
+            <span id="ubloxTimeUtcDetail" class="summary-subtext">NAV-TIMEUTC / NAV-PVT</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Survey-In Progress</span>
+            <strong id="ubloxSvinStateValue">--</strong>
+            <span id="ubloxSvinProgressDetail" class="summary-subtext">NAV-SVIN (01:3B) / TIM-SVIN (0D:04)</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Survey-In Mean Accuracy</span>
+            <strong id="ubloxSvinSigmaValue">--</strong>
+            <span id="ubloxSvinSigmaDetail" class="summary-subtext">Mean ECEF &amp; target</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Antenna &amp; Bias Supply</span>
+            <strong id="ubloxAntStateValue">--</strong>
+            <span id="ubloxAntDetail" class="summary-subtext">MON-HW / MON-RF &amp; $GNTXT</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">RF Noise, AGC &amp; Jamming</span>
+            <strong id="ubloxRfJamValue">--</strong>
+            <span id="ubloxRfJamDetail" class="summary-subtext">noisePerMS · agcCnt · jamInd</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">GPS Time (NAV-TIMEGPS)</span>
+            <strong id="ubloxTimeGpsValue">--</strong>
+            <span id="ubloxTimeGpsDetail" class="summary-subtext">NAV-TIMEGPS (01:20) · week, TOW &amp; leapS</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Leap Seconds (NAV-TIMELS)</span>
+            <strong id="ubloxTimeLsValue">--</strong>
+            <span id="ubloxTimeLsDetail" class="summary-subtext">NAV-TIMELS (01:26) · event &amp; date</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Pulse Sync (TIM-TOS)</span>
+            <strong id="ubloxTimTosValue">--</strong>
+            <span id="ubloxTimTosDetail" class="summary-subtext">TIM-TOS (0D:12) · M8T pulse offset &amp; lock</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Oscillator &amp; Verify (FCHG / VRFY)</span>
+            <strong id="ubloxTimFchgValue">--</strong>
+            <span id="ubloxTimFchgDetail" class="summary-subtext">TIM-FCHG (0D:16) · TIM-VRFY (0D:06)</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">RF I/Q Balance (MON-HW2)</span>
+            <strong id="ubloxHw2Value">--</strong>
+            <span id="ubloxHw2Detail" class="summary-subtext">MON-HW2 (0A:0B) · ofsI/Q, magI/Q &amp; POST</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">TX / RX Buffers (MON-TX/RXBUF)</span>
+            <strong id="ubloxBufValue">--</strong>
+            <span id="ubloxBufDetail" class="summary-subtext">MON-TXBUF (0A:08) · MON-RXBUF (0A:07)</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">SBAS Corrections (NAV-SBAS)</span>
+            <strong id="ubloxSbasValue">--</strong>
+            <span id="ubloxSbasDetail" class="summary-subtext">NAV-SBAS (01:32) · sys, mode &amp; SVs</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Port I/O &amp; Errors (MON-IO)</span>
+            <strong id="ubloxMonIoValue">--</strong>
+            <span id="ubloxMonIoDetail" class="summary-subtext">MON-IO (0A:02) · rx/tx bytes &amp; errors</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">Parsed Messages (MON-MSGPP)</span>
+            <strong id="ubloxMsgppValue">--</strong>
+            <span id="ubloxMsgppDetail" class="summary-subtext">MON-MSGPP (0A:06) · UBX/NMEA/RTCM &amp; skipped</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-card timing-panel" aria-label="u-blox timing and survey-in trends">
+        <div class="section-heading">
+          <div>
+            <h2>Timing, Survey-In &amp; RF Trends</h2>
+            <span class="muted">Live history of TIM-TP qErr, NAV-CLOCK drift, SVIN, and MON-HW/RF noise, AGC &amp; jamming</span>
+          </div>
+          <div class="button-row wrap-row">
+            <label class="terminal-limit-control">
+              <span>Window</span>
+              <select id="ubloxTrendLimit" aria-label="Trend history sample limit">
+                <option value="60">60 pts</option>
+                <option value="180" selected>180 pts</option>
+                <option value="300">300 pts</option>
+                <option value="600">600 pts</option>
+              </select>
+            </label>
+            <button id="ubloxTrendExportBtn" class="small-button" type="button">Export CSV</button>
+            <button id="ubloxTrendClearBtn" class="small-button" type="button">Clear history</button>
+          </div>
+        </div>
+        <div class="ubx-trends-grid">
+          <div class="ubx-trend-card">
+            <div class="ubx-trend-head">
+              <span class="summary-label">1PPS qErr (ns)</span>
+              <strong id="ubloxTrendQerrNow">--</strong>
+            </div>
+            <canvas id="ubloxTrendQerrCanvas" class="ubx-trend-canvas" width="320" height="112" aria-label="TIM-TP quantization error history"></canvas>
+            <div class="ubx-trend-stats">
+              <span id="ubloxTrendQerrRange">Min/Max: --</span>
+              <span id="ubloxTrendQerrCount">n=0</span>
+            </div>
+          </div>
+          <div class="ubx-trend-card">
+            <div class="ubx-trend-head">
+              <span class="summary-label">Clock Drift (ppb)</span>
+              <strong id="ubloxTrendClkDNow">--</strong>
+            </div>
+            <canvas id="ubloxTrendClkDCanvas" class="ubx-trend-canvas" width="320" height="112" aria-label="NAV-CLOCK drift history"></canvas>
+            <div class="ubx-trend-stats">
+              <span id="ubloxTrendClkDRange">Min/Max: --</span>
+              <span id="ubloxTrendClkDCount">n=0</span>
+            </div>
+          </div>
+          <div class="ubx-trend-card">
+            <div class="ubx-trend-head">
+              <span class="summary-label">Survey-In Acc (m)</span>
+              <strong id="ubloxTrendSvinNow">--</strong>
+            </div>
+            <canvas id="ubloxTrendSvinCanvas" class="ubx-trend-canvas" width="320" height="112" aria-label="Survey-In mean accuracy history"></canvas>
+            <div class="ubx-trend-stats">
+              <span id="ubloxTrendSvinRange">Best: --</span>
+              <span id="ubloxTrendSvinCount">n=0</span>
+            </div>
+          </div>
+          <div class="ubx-trend-card">
+            <div class="ubx-trend-head">
+              <span class="summary-label">RF Noise (noisePerMS)</span>
+              <strong id="ubloxTrendNoiseNow">--</strong>
+            </div>
+            <canvas id="ubloxTrendNoiseCanvas" class="ubx-trend-canvas" width="320" height="112" aria-label="RF noisePerMS history"></canvas>
+            <div class="ubx-trend-stats">
+              <span id="ubloxTrendNoiseRange">Min/Max: --</span>
+              <span id="ubloxTrendNoiseCount">n=0</span>
+            </div>
+          </div>
+          <div class="ubx-trend-card">
+            <div class="ubx-trend-head">
+              <span class="summary-label">AGC Level (%)</span>
+              <strong id="ubloxTrendAgcNow">--</strong>
+            </div>
+            <canvas id="ubloxTrendAgcCanvas" class="ubx-trend-canvas" width="320" height="112" aria-label="RF AGC percentage history"></canvas>
+            <div class="ubx-trend-stats">
+              <span id="ubloxTrendAgcRange">Min/Max: --</span>
+              <span id="ubloxTrendAgcCount">n=0</span>
+            </div>
+          </div>
+          <div class="ubx-trend-card">
+            <div class="ubx-trend-head">
+              <span class="summary-label">Jamming Ind (0..255)</span>
+              <strong id="ubloxTrendJamNow">--</strong>
+            </div>
+            <canvas id="ubloxTrendJamCanvas" class="ubx-trend-canvas" width="320" height="112" aria-label="RF jamming indicator history"></canvas>
+            <div class="ubx-trend-stats">
+              <span id="ubloxTrendJamRange">Max: --</span>
+              <span id="ubloxTrendJamCount">n=0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="ubloxNmeaWarning" class="warning-banner" hidden>
+        <strong>GPSDO Lock Notice:</strong> Disabling NMEA Output or setting <code>GGA</code> / <code>RMC</code> rate to <code>0</code> may prevent a GPSDO MCU that parses NMEA from tracking UTC time and lock state.
+      </div>
+
+      <section class="atgm-grid">
+        <article class="panel-card">
+          <div class="section-heading">
+            <h2>GNSS Constellations (CFG-GNSS / SIGNAL)</h2>
+            <span id="ubloxGnssHwMeta" class="muted">M6–M8: CFG-GNSS · M9/M10: CFG-SIGNAL</span>
+          </div>
+          <div id="ubloxGnssList" class="constellation-list"></div>
+          <div class="card-actions">
+            <button id="ubloxApplyGnssBtn" class="primary" type="button" disabled>Apply GNSS</button>
+            <button id="ubloxPresetGnssTripleBtn" type="button" disabled>GPS + GLO + GAL</button>
+            <button id="ubloxPresetGnssDualBtn" type="button" disabled>GPS + BDS</button>
+            <button id="ubloxPresetGnssGpsBtn" type="button" disabled>GPS only</button>
+          </div>
+          <div class="action-feedback" data-ublox-card-status="gnss" hidden>
+            <strong class="result neutral"></strong>
+            <span class="summary-subtext"></span>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <div class="section-heading">
+            <h2>Serial Port &amp; Protocols (CFG-PRT / UART1)</h2>
+            <span id="ubloxPrtMeta" class="muted">06:00 or CFG-UART1-*</span>
+          </div>
+          <div class="navx-form-grid">
+            <label class="field">
+              <span>Port ID</span>
+              <select id="ubloxPrtPortId">
+                <option value="1" selected>1 · UART1</option>
+                <option value="2">2 · UART2</option>
+                <option value="3">3 · USB</option>
+                <option value="0">0 · DDC (I2C)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Baud Rate (bps)</span>
+              <select id="ubloxPrtBaudSelect">
+                <option value="9600">9600</option>
+                <option value="19200">19200</option>
+                <option value="38400">38400</option>
+                <option value="57600">57600</option>
+                <option value="115200" selected>115200</option>
+                <option value="230400">230400</option>
+                <option value="460800">460800</option>
+                <option value="921600">921600</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Data Bits</span>
+              <select id="ubloxPrtDataBits">
+                <option value="8" selected>8 bits</option>
+                <option value="7">7 bits</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Parity</span>
+              <select id="ubloxPrtParity">
+                <option value="N" selected>N · None</option>
+                <option value="E">E · Even</option>
+                <option value="O">O · Odd</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Stop Bits</span>
+              <select id="ubloxPrtStopBits">
+                <option value="1" selected>1 stop bit</option>
+                <option value="2">2 stop bits</option>
+              </select>
+            </label>
+            <div class="field">
+              <span>Port Framing</span>
+              <div id="ubloxPrtModeReadout" class="prt-mode-readout">8N1 · 0x08C0</div>
+            </div>
+          </div>
+          <div id="ubloxPrtProtoBox" class="asbin-proto-box">
+            <div class="asbin-proto-col">
+              <span class="asbin-proto-col-title">Input Protocols</span>
+              <label class="chart-toggle"><input id="ubloxPrtInUbx" type="checkbox" checked><span>UBX</span></label>
+              <label class="chart-toggle"><input id="ubloxPrtInNmea" type="checkbox" checked><span>NMEA</span></label>
+              <label class="chart-toggle"><input id="ubloxPrtInRtcm" type="checkbox"><span>RTCM3</span></label>
+            </div>
+            <div class="asbin-proto-col">
+              <span class="asbin-proto-col-title">Output Protocols</span>
+              <label class="chart-toggle"><input id="ubloxPrtOutUbx" type="checkbox" checked><span>UBX</span></label>
+              <label class="chart-toggle"><input id="ubloxPrtOutNmea" type="checkbox" checked><span>NMEA</span></label>
+              <label class="chart-toggle"><input id="ubloxPrtOutRtcm" type="checkbox"><span>RTCM3</span></label>
+            </div>
+          </div>
+          <span id="ubloxPortBaudHint" class="summary-subtext tone-warn" hidden></span>
+          <div class="card-actions">
+            <button id="ubloxApplyPrtBtn" class="primary" type="button" disabled>Apply Port</button>
+            <button id="ubloxPollPrtBtn" type="button" disabled>Poll Port</button>
+          </div>
+          <div class="action-feedback" data-ublox-card-status="prt" hidden>
+            <strong class="result neutral"></strong>
+            <span class="summary-subtext"></span>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <div class="section-heading">
+            <h2>Message Output Rates (CFG-MSG / MSGOUT)</h2>
+            <span class="muted">Epoch divider (0 = off)</span>
+          </div>
+          <div class="subcard-heading">
+            <h3>UBX Telemetry</h3>
+            <span class="muted">Divider 1..255</span>
+          </div>
+          <div id="ubloxMsgGrid" class="msg-grid"></div>
+          <div class="divider-line"></div>
+          <div class="subcard-heading">
+            <h3>NMEA Sentences</h3>
+            <span class="muted">GGA + RMC needed for GPSDO</span>
+          </div>
+          <div id="ubloxNmeaMsgGrid" class="msg-grid"></div>
+          <div class="card-actions">
+            <button id="ubloxApplyMsgBtn" class="primary" type="button" disabled>Apply Message Rates</button>
+            <button id="ubloxPresetGpsdoMsgBtn" type="button" disabled>Preset: GPSDO Timing</button>
+            <button id="ubloxPresetDiagMsgBtn" type="button" disabled>Preset: Full Diagnostics</button>
+            <button id="ubloxPresetMinMsgBtn" type="button" disabled>Preset: NMEA Minimal</button>
+          </div>
+          <div class="action-feedback" data-ublox-card-status="msg" hidden>
+            <strong class="result neutral"></strong>
+            <span class="summary-subtext"></span>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <div class="section-heading">
+            <h2>Rate &amp; Navigation Engine (RATE / NAV5 / SBAS / NMEA)</h2>
+            <span class="muted">06:08 · 06:24 · 06:16 · 06:17 or VAL*</span>
+          </div>
+          <div class="navx-form-grid">
+            <label class="field">
+              <span>Meas Rate (ms)</span>
+              <select id="ubloxRateSelect">
+                <option value="1000" selected>1000 ms (1 Hz)</option>
+                <option value="500">500 ms (2 Hz)</option>
+                <option value="200">200 ms (5 Hz)</option>
+                <option value="100">100 ms (10 Hz)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Nav Rate (cycles)</span>
+              <input id="ubloxNavRate" type="number" min="1" max="127" value="1">
+            </label>
+            <label class="field">
+              <span>Time Reference</span>
+              <select id="ubloxTimeRef">
+                <option value="0">0 · UTC</option>
+                <option value="1" selected>1 · GPS</option>
+                <option value="2">2 · GLONASS</option>
+                <option value="3">3 · BeiDou</option>
+                <option value="4">4 · Galileo</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Dynamic Model (NAV5)</span>
+              <select id="ubloxDynModel">
+                <option value="0">0 · Portable</option>
+                <option value="2" selected>2 · Stationary (GPSDO)</option>
+                <option value="3">3 · Pedestrian</option>
+                <option value="4">4 · Automotive</option>
+                <option value="5">5 · Sea</option>
+                <option value="6">6 · Airborne &lt;1g</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Fix Mode (NAV5)</span>
+              <select id="ubloxFixMode">
+                <option value="1">1 · 2D only</option>
+                <option value="2">2 · 3D only</option>
+                <option value="3" selected>3 · Auto 2D/3D</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Min Elevation (°)</span>
+              <input id="ubloxMinElev" type="number" min="-15" max="89" value="5">
+            </label>
+            <label class="field">
+              <span>Min C/N0 (dBHz)</span>
+              <input id="ubloxMinCno" type="number" min="0" max="63" value="0">
+            </label>
+            <label class="field">
+              <span>Max pDOP Mask</span>
+              <input id="ubloxMaxPdop" type="number" min="0" max="500" step="0.5" value="25">
+            </label>
+            <label class="field">
+              <span>Static Hold (cm/s)</span>
+              <input id="ubloxStaticHold" type="number" min="0" max="255" value="0">
+            </label>
+            <label class="field">
+              <span>SBAS Enabled</span>
+              <select id="ubloxSbasEnabled">
+                <option value="1" selected>1 · Enabled</option>
+                <option value="0">0 · Disabled</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>NMEA Version</span>
+              <select id="ubloxNmeaVersion">
+                <option value="33">NMEA 2.1 (0x21)</option>
+                <option value="35">NMEA 2.3 (0x23)</option>
+                <option value="64">NMEA 4.00 (0x40)</option>
+                <option value="65" selected>NMEA 4.10 (0x41)</option>
+                <option value="75">NMEA 4.11 (0x4B)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>NMEA Max SVs</span>
+              <input id="ubloxNmeaMaxSv" type="number" min="0" max="99" value="0">
+            </label>
+          </div>
+          <div class="card-actions">
+            <button id="ubloxApplyNavRateBtn" class="primary" type="button" disabled>Apply Rate + Nav + Env</button>
+          </div>
+          <div class="action-feedback" data-ublox-card-status="navrate" hidden>
+            <strong class="result neutral"></strong>
+            <span class="summary-subtext"></span>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <div class="section-heading">
+            <h2>1PPS Time Pulse (CFG-TP5 06:31 / CFG-TP)</h2>
+            <span id="ubloxTpMeta" class="muted">Locked &amp; unlocked pulse control</span>
+          </div>
+          <div class="navx-form-grid">
+            <label class="field">
+              <span>Pulse Channel</span>
+              <select id="ubloxTpIdx">
+                <option value="0" selected>0 · TIMEPULSE 1</option>
+                <option value="1">1 · TIMEPULSE 2</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Time Grid</span>
+              <select id="ubloxTpGrid">
+                <option value="0" selected>0 · UTC</option>
+                <option value="1">1 · GPS</option>
+                <option value="2">2 · GLONASS</option>
+                <option value="3">3 · BeiDou</option>
+                <option value="4">4 · Galileo</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Polarity</span>
+              <select id="ubloxTpPolarity">
+                <option value="1" selected>1 · Rising edge</option>
+                <option value="0">0 · Falling edge</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Period / Freq Mode</span>
+              <select id="ubloxTpPulseDef">
+                <option value="0" selected>0 · Period (µs)</option>
+                <option value="1">1 · Frequency (Hz)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Length / Duty Mode</span>
+              <select id="ubloxTpLenDef">
+                <option value="1" selected>1 · Length (µs)</option>
+                <option value="0">0 · Duty (%)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Sync Mode</span>
+              <select id="ubloxTpSyncMode">
+                <option value="0" selected>0 · Lock once</option>
+                <option value="1">1 · Revert if unlocked</option>
+              </select>
+            </label>
+            <label class="field">
+              <span id="ubloxTpPeriodUnlockedLabel">Unlocked Period (µs)</span>
+              <input id="ubloxTpPeriodUnlocked" type="number" min="0" step="1000" value="1000000">
+            </label>
+            <label class="field">
+              <span id="ubloxTpLenUnlockedLabel">Unlocked Length (µs, 0=off)</span>
+              <input id="ubloxTpLenUnlocked" type="number" min="0" step="1000" value="0">
+            </label>
+            <label class="field">
+              <span id="ubloxTpPeriodLockedLabel">Locked Period (µs)</span>
+              <input id="ubloxTpPeriodLocked" type="number" min="1" step="1000" value="1000000">
+            </label>
+            <label class="field">
+              <span id="ubloxTpLenLockedLabel">Locked Length (µs)</span>
+              <input id="ubloxTpLenLocked" type="number" min="0" step="1000" value="100000">
+            </label>
+            <label class="field">
+              <span>Cable Delay (ns)</span>
+              <input id="ubloxTpCableDelay" type="number" min="-32768" max="32767" value="0">
+            </label>
+            <label class="field">
+              <span>RF Group Delay (ns)</span>
+              <input id="ubloxTpRfDelay" type="number" min="-32768" max="32767" value="0">
+            </label>
+            <label class="field">
+              <span>User Config Delay (ns)</span>
+              <input id="ubloxTpUserDelay" type="number" step="1" value="0">
+            </label>
+          </div>
+          <div class="ubx-tp-flags-row">
+            <label class="chart-toggle"><input id="ubloxTpActive" type="checkbox" checked><span>Active</span></label>
+            <label class="chart-toggle"><input id="ubloxTpLockGnss" type="checkbox" checked><span>Lock GNSS Freq</span></label>
+            <label class="chart-toggle"><input id="ubloxTpLockedOther" type="checkbox" checked><span>Use Locked Set</span></label>
+            <label class="chart-toggle"><input id="ubloxTpAlignTow" type="checkbox" checked><span>Align to TOW</span></label>
+          </div>
+          <div class="card-actions">
+            <button id="ubloxApplyTpBtn" class="primary" type="button" disabled>Apply 1PPS</button>
+            <button id="ubloxPresetTp100msBtn" type="button" disabled>1 Hz · 100 ms (0 unlocked)</button>
+            <button id="ubloxPresetTp500msBtn" type="button" disabled>1 Hz · 500 ms (50%)</button>
+          </div>
+          <div class="action-feedback" data-ublox-card-status="tp" hidden>
+            <strong class="result neutral"></strong>
+            <span class="summary-subtext"></span>
+          </div>
+        </article>
+
+        <article class="panel-card">
+          <div class="section-heading">
+            <h2>Time Mode (Survey-In &amp; Fixed ARP)</h2>
+            <span class="muted">CFG-TMODE2 (06:3D) · TMODE3 (06:71) · CFG-TMODE-*</span>
+          </div>
+          <div class="ubx-subgrid-2">
+            <label class="field">
+              <span>Time Mode</span>
+              <select id="ubloxTmodeMode">
+                <option value="0" selected>0 · Disabled (Normal Nav)</option>
+                <option value="1">1 · Survey-In</option>
+                <option value="2">2 · Fixed Mode (Time-Only)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Legacy Packet</span>
+              <select id="ubloxTmodeLegacyVariant">
+                <option value="tmode2" selected>CFG-TMODE2 (06:3D, M6–M8T)</option>
+                <option value="tmode3">CFG-TMODE3 (06:71, M8P/F9)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Survey-In Min Dur (s)</span>
+              <input id="ubloxSvinMinDur" type="number" min="0" max="86400" value="60">
+            </label>
+            <label class="field">
+              <span>Survey-In Acc Limit (m)</span>
+              <input id="ubloxSvinAccLimitM" type="number" min="0.01" step="0.5" value="2.0">
+            </label>
+            <label class="field">
+              <span>Fixed Position Format</span>
+              <select id="ubloxTmodePosType">
+                <option value="ecef" selected>ECEF (X, Y, Z in m)</option>
+                <option value="lla">LLA (Lat, Lon, Alt)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Fixed Pos Acc (m)</span>
+              <input id="ubloxFixedAccM" type="number" min="0" step="0.01" value="0.5">
+            </label>
+          </div>
+          <div id="ubloxTmodeEcefFields" class="tmode-coords-grid">
+            <label class="field">
+              <span>Fixed ECEF X (m)</span>
+              <input id="ubloxFixedX" type="number" step="0.0001" value="0">
+            </label>
+            <label class="field">
+              <span>Fixed ECEF Y (m)</span>
+              <input id="ubloxFixedY" type="number" step="0.0001" value="0">
+            </label>
+            <label class="field">
+              <span>Fixed ECEF Z (m)</span>
+              <input id="ubloxFixedZ" type="number" step="0.0001" value="0">
+            </label>
+          </div>
+          <div id="ubloxTmodeLlaFields" class="tmode-coords-grid" hidden>
+            <label class="field">
+              <span>Fixed Lat (deg)</span>
+              <input id="ubloxFixedLat" type="number" min="-90" max="90" step="0.0000001" value="0">
+            </label>
+            <label class="field">
+              <span>Fixed Lon (deg)</span>
+              <input id="ubloxFixedLon" type="number" min="-180" max="180" step="0.0000001" value="0">
+            </label>
+            <label class="field">
+              <span>Fixed Alt (m)</span>
+              <input id="ubloxFixedAlt" type="number" step="0.001" value="0">
+            </label>
+          </div>
+          <div class="card-actions">
+            <button id="ubloxApplyTmodeBtn" class="primary" type="button" disabled>Apply Time Mode</button>
+            <button id="ubloxFillCurrentPosBtn" type="button" disabled>Use Current Fix</button>
+            <button id="ubloxFillSvinMeanBtn" type="button" disabled>Use SVIN Mean</button>
+          </div>
+          <div class="action-feedback" data-ublox-card-status="tmode" hidden>
+            <strong class="result neutral"></strong>
+            <span class="summary-subtext"></span>
+          </div>
+        </article>
+      </section>
+
+      <section class="panel-card txt-panel" aria-label="u-blox navigation engine expert settings">
+        <div class="section-heading">
+          <div>
+            <h2>Navigation Engine Expert (CFG-NAVX5)</h2>
+            <span id="ubloxNavx5Meta" class="muted">06:23 · min/max SVs, C/N0, initial 3D fix, rollover &amp; AOP</span>
+          </div>
+          <div class="button-row wrap-row">
+            <button id="ubloxPollNavx5Btn" type="button" disabled>Poll CFG-NAVX5</button>
+            <button id="ubloxApplyNavx5Btn" class="primary" type="button" disabled>Apply CFG-NAVX5</button>
+          </div>
+        </div>
+        <div class="navx-form-grid">
+          <label class="field">
+            <span>Min SVs (0..255)</span>
+            <input id="ubloxNavx5MinSvs" type="number" min="0" max="255" value="0">
+          </label>
+          <label class="field">
+            <span>Max SVs (0..255)</span>
+            <input id="ubloxNavx5MaxSvs" type="number" min="0" max="255" value="0">
+          </label>
+          <label class="field">
+            <span>Min C/N0 (dBHz, 0..63)</span>
+            <input id="ubloxNavx5MinCno" type="number" min="0" max="63" value="0">
+          </label>
+          <label class="field">
+            <span>Week Rollover (0=default)</span>
+            <input id="ubloxNavx5WknRollover" type="number" min="0" max="65535" value="0">
+          </label>
+          <label class="field">
+            <span>AOP Max Orbit Err (m)</span>
+            <input id="ubloxNavx5AopMaxErr" type="number" min="0" max="1000" value="0">
+          </label>
+          <label class="field">
+            <span>Sig Atten Comp (FW≥3.01)</span>
+            <input id="ubloxNavx5SigAtten" type="number" min="0" max="255" value="0" title="0=disabled, 1..63=max dBHz, 255=auto">
+          </label>
+        </div>
+        <div class="ubx-ant-flags">
+          <label class="chart-toggle"><input id="ubloxNavx5IniFix3d" type="checkbox"><span>Initial 3D Fix</span></label>
+          <label class="chart-toggle"><input id="ubloxNavx5AckAiding" type="checkbox"><span>Ack Aiding</span></label>
+          <label class="chart-toggle"><input id="ubloxNavx5AopEnable" type="checkbox"><span>AssistNow Autonomous (AOP)</span></label>
+          <label class="chart-toggle"><input id="ubloxNavx5ApplySigAtten" type="checkbox"><span>Write Sig Atten (mask2)</span></label>
+        </div>
+        <div id="ubloxNavx5Readout" class="ubx-pins-readout">Version: -- · usePPP: -- · useAdr: --</div>
+        <div class="action-feedback" data-ublox-card-status="navx5" hidden>
+          <strong class="result neutral"></strong>
+          <span class="summary-subtext"></span>
+        </div>
+      </section>
+
+      <section class="panel-card txt-panel" aria-label="u-blox antenna supervisor and interference monitor">
+        <div class="section-heading">
+          <div>
+            <h2>Antenna Supervisor &amp; Interference Monitor (CFG-ANT / CFG-ITFM)</h2>
+            <span id="ubloxAntItfmMeta" class="muted">06:13 · 06:39 or CFG-HW-ANT / CFG-ITFM-*</span>
+          </div>
+          <div class="button-row wrap-row">
+            <button id="ubloxPollAntItfmBtn" type="button" disabled>Poll ANT / ITFM</button>
+            <button id="ubloxApplyAntItfmBtn" class="primary" type="button" disabled>Apply ANT / ITFM</button>
+          </div>
+        </div>
+        <div class="ubx-ant-itfm-grid">
+          <div class="field">
+            <span>Antenna Power &amp; Fault Detection (CFG-ANT)</span>
+            <div class="ubx-ant-flags">
+              <label class="chart-toggle"><input id="ubloxAntSvcs" type="checkbox"><span>Active Supply (svcs)</span></label>
+              <label class="chart-toggle"><input id="ubloxAntScd" type="checkbox"><span>Short Detect (scd)</span></label>
+              <label class="chart-toggle"><input id="ubloxAntOcd" type="checkbox"><span>Open Detect (ocd)</span></label>
+              <label class="chart-toggle"><input id="ubloxAntPdwn" type="checkbox"><span>Power-down on Short</span></label>
+              <label class="chart-toggle"><input id="ubloxAntRecover" type="checkbox"><span>Auto Recovery</span></label>
+            </div>
+            <div id="ubloxAntPinsReadout" class="ubx-pins-readout">Pins mask: -- (preserved on write)</div>
+          </div>
+          <div class="navx-form-grid">
+            <label class="field">
+              <span>Jamming Monitor (ITFM)</span>
+              <div class="ubx-ant-flags">
+                <label class="chart-toggle"><input id="ubloxItfmEnable" type="checkbox"><span>Enable</span></label>
+                <label class="chart-toggle"><input id="ubloxItfmEnable2" type="checkbox"><span>Aux</span></label>
+              </div>
+            </label>
+            <label class="field">
+              <span>Antenna Type</span>
+              <select id="ubloxItfmAntSetting">
+                <option value="0" selected>0 · Unknown</option>
+                <option value="1">1 · Passive</option>
+                <option value="2">2 · Active</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Broadband Threshold (0..15)</span>
+              <input id="ubloxItfmBbThresh" type="number" min="0" max="15" value="3">
+            </label>
+            <label class="field">
+              <span>CW Threshold (0..31)</span>
+              <input id="ubloxItfmCwThresh" type="number" min="0" max="31" value="15">
+            </label>
+          </div>
+        </div>
+        <div class="action-feedback" data-ublox-card-status="antitfm" hidden>
+          <strong class="result neutral"></strong>
+          <span class="summary-subtext"></span>
+        </div>
+      </section>
+
+      <section class="panel-card txt-panel" aria-label="u-blox version extensions and NMEA TXT log">
+        <div class="section-heading">
+          <div>
+            <h2>MON-VER Details, INF-* &amp; $G*TXT Log</h2>
+            <span class="muted">Extension strings (FWVER, PROTVER, MOD, supported GNSS), binary INF-* &amp; NMEA boot/antenna notices</span>
+          </div>
+          <div class="button-row wrap-row">
+            <strong id="ubloxAntennaBadge" class="result neutral">Antenna: --</strong>
+            <strong id="ubloxMonVerDetailBadge" class="result neutral">MON-VER: --</strong>
+            <button id="ubloxQueryMonVerBtn" type="button" disabled>Query MON-VER</button>
+          </div>
+        </div>
+        <div class="asbin-inf-bar">
+          <div class="asbin-inf-masks">
+            <label class="terminal-limit-control">
+              <span>CFG-INF Proto</span>
+              <select id="ubloxInfProto" aria-label="UBX CFG-INF protocol">
+                <option value="0" selected>0 · UBX</option>
+                <option value="1">1 · NMEA</option>
+              </select>
+            </label>
+            <label class="terminal-limit-control">
+              <span>Port</span>
+              <select id="ubloxInfPort" aria-label="UBX CFG-INF target port">
+                <option value="0">0 · I2C</option>
+                <option value="1" selected>1 · UART1</option>
+                <option value="2">2 · UART2</option>
+                <option value="3">3 · USB</option>
+                <option value="4">4 · SPI</option>
+              </select>
+            </label>
+            <label class="chart-toggle"><input id="ubloxInfErr" type="checkbox" checked><span>Error</span></label>
+            <label class="chart-toggle"><input id="ubloxInfWarn" type="checkbox" checked><span>Warning</span></label>
+            <label class="chart-toggle"><input id="ubloxInfNotice" type="checkbox" checked><span>Notice</span></label>
+            <label class="chart-toggle"><input id="ubloxInfTest" type="checkbox"><span>Test</span></label>
+            <label class="chart-toggle"><input id="ubloxInfDebug" type="checkbox"><span>Debug</span></label>
+          </div>
+          <div class="button-row wrap-row">
+            <button id="ubloxPollCfgInfBtn" class="small-button" type="button" disabled>Poll CFG-INF</button>
+            <button id="ubloxApplyCfgInfBtn" class="small-button primary" type="button" disabled>Apply CFG-INF</button>
+          </div>
+        </div>
+        <pre id="ubloxTxtLog" class="atgm-txt-log">No MON-VER or u-blox $G*TXT messages received yet.</pre>
+        <div class="action-feedback" data-ublox-card-status="inf" hidden>
+          <strong class="result neutral"></strong>
+          <span class="summary-subtext"></span>
+        </div>
+      </section>
+
+      <section class="panel-card reset-panel" aria-label="u-blox Receiver Reset">
+        <div class="section-heading">
+          <div>
+            <h2>Receiver Reset (CFG-RST 06:04)</h2>
+            <span class="muted">Destructive resets require a second click within 3.5 s to arm and execute</span>
+          </div>
+        </div>
+        <div class="reset-rows">
+          <div class="reset-row">
+            <span class="reset-row-label">GNSS Start / Stop</span>
+            <div class="reset-row-grid">
+              <button id="ubloxRstHotBtn" type="button" disabled>Hot Start</button>
+              <button id="ubloxRstWarmBtn" type="button" disabled>Warm Start</button>
+              <button id="ubloxRstStopGnssBtn" type="button" disabled>Stop GNSS</button>
+              <button id="ubloxRstStartGnssBtn" type="button" disabled>Start GNSS</button>
+            </div>
+          </div>
+          <div class="reset-row">
+            <span class="reset-row-label">Cold &amp; Hardware</span>
+            <div class="reset-row-grid">
+              <button id="ubloxRstColdBtn" class="danger-button" type="button" disabled>Cold Start</button>
+              <button id="ubloxRstSwBtn" class="danger-button" type="button" disabled>Controlled SW Reset</button>
+              <button id="ubloxRstHwBtn" class="danger-button" type="button" disabled>HW Watchdog Reset</button>
+              <button id="ubloxRstFactoryBtn" class="danger-button" type="button" disabled>Factory Reset + Cold</button>
+            </div>
+          </div>
+        </div>
+        <div class="action-feedback" data-ublox-card-status="reset" hidden>
+          <strong class="result neutral"></strong>
+          <span class="summary-subtext"></span>
+        </div>
+      </section>
     </section>
 
     <section id="navigationTab" class="tab-panel">

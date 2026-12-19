@@ -450,7 +450,7 @@
     });
   }
 
-  function sendAsbinPollWaitAck(packet, cls, id, expectedType, label, timeoutMs) {
+  function sendAsbinPollWaitAck(packet, cls, id, expectedType, label, timeoutMs, matchFn) {
     if (!isConnected() || !packet) {
       return Promise.resolve({ sent: false, acked: null, dataReceived: false, status: "disconnected" });
     }
@@ -460,6 +460,7 @@
       const entry = {
         targetKey,
         expectedType,
+        matchFn: typeof matchFn === "function" ? matchFn : null,
         allowDataOnly: true,
         acked: null,
         dataReceived: false,
@@ -1103,9 +1104,11 @@
     const optTimeoutList = [];
     const timedOutCodes = [];
 
+    const selectedPort = clampInt(elements.prtPortId?.value, 0, 4, 0);
+    const selectedInfProto = clampInt(elements.infProto?.value, 0, 1, 0);
     const mainPolls = [
       { pkt: A.encodeMonVerPoll(), cls: A.CLASS_MON, id: 0x04, code: "0A:04", type: "MON-VER", name: "MON-VER", timeout: 2200 },
-      { pkt: A.encodeCfgPrtPoll(clampInt(elements.prtPortId?.value, 0, 4, 0)), cls: A.CLASS_CFG, id: 0x00, code: "06:00", type: "CFG-PRT", name: "CFG-PRT", timeout: 2200 },
+      { pkt: A.encodeCfgPrtPoll(selectedPort), cls: A.CLASS_CFG, id: 0x00, code: "06:00", type: "CFG-PRT", name: "CFG-PRT", timeout: 2200, matchFn: (d) => d.data?.portId === selectedPort },
       { pkt: A.encodeCfgNavsatPoll(), cls: A.CLASS_CFG, id: 0x0c, code: "06:0C", type: "CFG-NAVSAT", name: "CFG-NAVSAT", timeout: 2200 },
       { pkt: A.encodeCfgRatePoll(), cls: A.CLASS_CFG, id: 0x04, code: "06:04", type: "CFG-RATE", name: "CFG-RATE", timeout: 2200, optional: true },
       { pkt: A.encodeCfgPpsPoll(), cls: A.CLASS_CFG, id: 0x07, code: "06:07", type: "CFG-PPS", name: "CFG-PPS", timeout: 2200 },
@@ -1119,7 +1122,7 @@
       { pkt: A.encodeCfgSurveyPoll(), cls: A.CLASS_CFG, id: 0x12, code: "06:12", type: "CFG-SURVEY", name: "CFG-SURVEY", timeout: 2000, optional: true },
       { pkt: A.encodeCfgFixedEcefPoll(), cls: A.CLASS_CFG, id: 0x14, code: "06:14", type: "CFG-FIXEDECEF", name: "CFG-FIXEDECEF", timeout: 2000, optional: true },
       { pkt: A.encodeCfgFixedLlaPoll(), cls: A.CLASS_CFG, id: 0x13, code: "06:13", type: "CFG-FIXEDLLA", name: "CFG-FIXEDLLA", timeout: 2000, optional: true },
-      { pkt: A.encodeCfgInfPoll(clampInt(elements.infProto?.value, 0, 1, 0)), cls: A.CLASS_CFG, id: 0x02, code: "06:02", type: "CFG-INF", name: "CFG-INF", timeout: 1800, optional: true }
+      { pkt: A.encodeCfgInfPoll(selectedInfProto), cls: A.CLASS_CFG, id: 0x02, code: "06:02", type: "CFG-INF", name: "CFG-INF", timeout: 1800, optional: true, matchFn: (d) => d.data?.protocolId === selectedInfProto }
     ];
 
     const allMsgs = [...A.ALLYSTAR_NAV_MESSAGES, ...A.ALLYSTAR_NMEA_MESSAGES];
@@ -1144,7 +1147,7 @@
         }
         stepIdx += 1;
         op.setStatus(`Polling ${stepIdx}/${totalSteps}...`, "neutral", `Querying ${item.name} (${item.code})`);
-        const res = await sendAsbinPollWaitAck(item.pkt, item.cls, item.id, item.type, `${item.name} poll`, item.timeout);
+        const res = await sendAsbinPollWaitAck(item.pkt, item.cls, item.id, item.type, `${item.name} poll`, item.timeout, item.matchFn);
         if (!op.isCurrent()) return;
         if (res.status === "tx_error") {
           throw new Error(res.error || `Failed sending ${item.name}`);
@@ -1195,7 +1198,8 @@
               0x01,
               "CFG-MSG",
               `CFG-MSG poll ${msg.name}`,
-              1200
+              1200,
+              (d) => d.data?.targetKey === msg.key
             );
             if (!op.isCurrent()) return;
             if (res.dataReceived) {
@@ -1313,7 +1317,7 @@
       state.unsupportedCfg.delete(code);
       state.noReplyCfg.delete(code);
       if (pollPacket && expectedType) {
-        const pollRes = await sendAsbinPollWaitAck(pollPacket, cls, id, expectedType, `${label} verify`, 1800);
+        const pollRes = await sendAsbinPollWaitAck(pollPacket, cls, id, expectedType, `${label} verify`, 1800, opts?.matchFn);
         if (!op.isCurrent()) return false;
         if (pollRes.dataReceived) {
           const v = typeof opts?.verify === "function" ? opts.verify(pollRes.decoded?.data, pollRes.decoded) : null;
@@ -2332,6 +2336,7 @@
       3500,
       {
         baudChangeHint,
+        matchFn: (d) => d.data?.portId === portId,
         verify: (data) => {
           if (!data) return { ok: true };
           if (data.portId !== portId || data.baudRate !== baudRate) {
@@ -2361,7 +2366,7 @@
     const portId = clampInt(elements.prtPortId?.value, 0, 4, 0);
     const op = beginOperation("prt");
     try {
-      const res = await sendAsbinPollWaitAck(A.encodeCfgPrtPoll(portId), A.CLASS_CFG, 0x00, "CFG-PRT", `CFG-PRT poll port ${portId}`, 2200);
+      const res = await sendAsbinPollWaitAck(A.encodeCfgPrtPoll(portId), A.CLASS_CFG, 0x00, "CFG-PRT", `CFG-PRT poll port ${portId}`, 2200, (d) => d.data?.portId === portId);
       if (!op.isCurrent()) return;
       if (res.dataReceived) {
         state.unsupportedCfg.delete("06:00");
@@ -2604,7 +2609,7 @@
     const proto = clampInt(elements.infProto?.value, 0, 1, 0);
     const op = beginOperation("info");
     try {
-      const res = await sendAsbinPollWaitAck(A.encodeCfgInfPoll(proto), A.CLASS_CFG, 0x02, "CFG-INF", "CFG-INF poll", 2000);
+      const res = await sendAsbinPollWaitAck(A.encodeCfgInfPoll(proto), A.CLASS_CFG, 0x02, "CFG-INF", "CFG-INF poll", 2000, (d) => d.data?.protocolId === proto);
       if (!op.isCurrent()) return;
       if (res.dataReceived) {
         state.unsupportedCfg.delete("06:02");
@@ -2638,7 +2643,7 @@
       (elements.infDebug?.checked ? 0x10 : 0)) & 0xff;
     const portIdx = clampInt(elements.prtPortId?.value, 0, 5, 0);
     const mask = new Uint8Array(6);
-    if (state.cfgInf?.mask instanceof Uint8Array) {
+    if (state.cfgInf?.protocolId === protocolId && state.cfgInf?.mask instanceof Uint8Array) {
       mask.set(state.cfgInf.mask.subarray(0, 6));
     }
     mask[portIdx] = bitmask;
@@ -2652,6 +2657,7 @@
       A.encodeCfgInfPoll(protocolId),
       3500,
       {
+        matchFn: (d) => d.data?.protocolId === protocolId,
         verify: (d) => (!d || (d.protocolId === protocolId && (d.mask?.[portIdx] ?? bitmask) === bitmask))
           ? { ok: true }
           : { ok: false, label: "Mismatch", tone: "warn", detail: "CFG-INF readback differed from requested mask" }
@@ -2755,7 +2761,7 @@
           }, 450);
         }
       }
-    } else if (state.pendingPoll && decoded.type === state.pendingPoll.expectedType) {
+    } else if (state.pendingPoll && decoded.type === state.pendingPoll.expectedType && (!state.pendingPoll.matchFn || state.pendingPoll.matchFn(decoded))) {
       const pending = state.pendingPoll;
       pending.dataReceived = true;
       pending.lastDecoded = decoded;
