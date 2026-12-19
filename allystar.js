@@ -131,6 +131,8 @@
     "01:30": "NAV-SVINFO",
     "01:31": "NAV-SVIN",
     "01:C0": "NAV-AUTO",
+    "02:13": "RXM-SFRBX",
+    "02:15": "RXM-RAWX",
     "05:00": "ACK-NAK",
     "05:01": "ACK-ACK",
     "06:00": "CFG-PRT",
@@ -153,6 +155,9 @@
     "06:40": "CFG-SIMPLERST",
     "06:43": "CFG-NMEAVER",
     "0A:04": "MON-VER",
+    "0A:09": "MON-HW",
+    "0D:01": "TIM-TP",
+    "0D:03": "TIM-TM2",
     "F0:00": "NMEA-GGA",
     "F0:01": "NMEA-GLL",
     "F0:02": "NMEA-GSA",
@@ -598,6 +603,66 @@
       }
     }
     return result;
+  }
+
+  function decodeTimTp(p) {
+    if (p.length < 16) return null;
+    const dv = viewOf(p);
+    const towMs = dv.getUint32(0, true);
+    const towSubMs = dv.getUint32(4, true);
+    const qErrPs = dv.getInt32(8, true);
+    const wn = dv.getUint16(12, true);
+    const flags = p[14];
+    const refInfo = p[15];
+    const timeRefGnss = refInfo & 0x0f;
+    const gnssNames = ["GPS", "GLONASS", "BDS", "GALILEO", "NavIC"];
+    const refGnss = timeRefGnss === 15
+      ? "Unknown"
+      : (gnssNames[timeRefGnss] || `GNSS-${timeRefGnss}`);
+    const refBase = (flags & 0x01) !== 0 ? "UTC" : "GNSS";
+    const utcAvail = (flags & 0x02) !== 0;
+    const raim = (flags >> 2) & 0x03;
+    const qErrInvalid = (flags & 0x10) !== 0;
+    const towSec = towMs * 1e-3 + towSubMs * Math.pow(2, -32) * 1e-3;
+    return {
+      towMs,
+      towSubMs,
+      towSec: Number.isFinite(towSec) ? towSec : null,
+      qErrPs,
+      qErrNs: qErrInvalid ? null : qErrPs * 1e-3,
+      wn,
+      flags,
+      refInfo,
+      refGnss,
+      refBase,
+      timeBase: refBase,
+      utcAvail,
+      utcValid: utcAvail ? 3 : 0,
+      raim,
+      qErrInvalid
+    };
+  }
+
+  function decodeTimTm2(p) {
+    if (p.length < 28) return null;
+    const dv = viewOf(p);
+    const flags = p[1];
+    return {
+      ch: p[0],
+      flags,
+      mode: (flags & 0x01) !== 0 ? "running" : "single",
+      newFallingEdge: (flags & 0x04) !== 0,
+      timeValid: (flags & 0x40) !== 0,
+      newRisingEdge: (flags & 0x80) !== 0,
+      count: dv.getUint16(2, true),
+      wnR: dv.getUint16(4, true),
+      wnF: dv.getUint16(6, true),
+      towMsR: dv.getUint32(8, true),
+      towSubMsR: dv.getUint32(12, true),
+      towMsF: dv.getUint32(16, true),
+      towSubMsF: dv.getUint32(20, true),
+      accEstNs: dv.getUint32(24, true)
+    };
   }
 
   function decodeBinaryFrame(frame) {
@@ -1394,6 +1459,30 @@
         cls: frame.cls,
         id: frame.id,
         data: auto
+      };
+    }
+
+    if (key === "0D:01") {
+      const tp = decodeTimTp(p);
+      if (!tp) return null;
+      return {
+        protocol: "ASBIN",
+        type: "TIM-TP",
+        cls: frame.cls,
+        id: frame.id,
+        data: tp
+      };
+    }
+
+    if (key === "0D:03") {
+      const tm2 = decodeTimTm2(p);
+      if (!tm2) return null;
+      return {
+        protocol: "ASBIN",
+        type: "TIM-TM2",
+        cls: frame.cls,
+        id: frame.id,
+        data: tm2
       };
     }
 

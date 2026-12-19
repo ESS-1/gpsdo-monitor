@@ -30,6 +30,8 @@
     clkDriftDetail: document.getElementById("allystarClkDriftDetail"),
     clkAccValue: document.getElementById("allystarClkAccValue"),
     clkAccDetail: document.getElementById("allystarClkAccDetail"),
+    tpQerrValue: document.getElementById("allystarTpQerrValue"),
+    tpQerrDetail: document.getElementById("allystarTpQerrDetail"),
     navTimeValue: document.getElementById("allystarNavTimeValue"),
     navTimeDetail: document.getElementById("allystarNavTimeDetail"),
     timeUtcValue: document.getElementById("allystarTimeUtcValue"),
@@ -96,6 +98,7 @@
     sbasMax: document.getElementById("allystarSbasMax"),
     nmeaVerSelect: document.getElementById("allystarNmeaVerSelect"),
     nmeaMaxSv: document.getElementById("allystarNmeaMaxSv"),
+    envExtraReadout: document.getElementById("allystarEnvExtraReadout"),
     applyEnvNmeaBtn: document.getElementById("allystarApplyEnvNmeaBtn"),
     ppsVariantNote: document.getElementById("allystarPpsVariantNote"),
     ppsPeriodUs: document.getElementById("allystarPpsPeriodUs"),
@@ -123,6 +126,7 @@
     fixedLlaFormat: document.getElementById("allystarFixedLlaFormat"),
     applyFixedLlaBtn: document.getElementById("allystarApplyFixedLlaBtn"),
     fillCurrentLlaBtn: document.getElementById("allystarFillCurrentLlaBtn"),
+    antennaBadge: document.getElementById("allystarAntennaBadge"),
     monVerDetailBadge: document.getElementById("allystarMonVerDetailBadge"),
     queryMonVerBtn: document.getElementById("allystarQueryMonVerBtn"),
     infProto: document.getElementById("allystarInfProto"),
@@ -963,6 +967,33 @@
     window.allystarProfileClearCardMarks?.("filters");
   }
 
+  function updateEnvExtraReadout() {
+    if (!elements.envExtraReadout) return;
+    const parts = [];
+    if (state.cfgSbas) {
+      if (state.cfgSbas.empty) {
+        parts.push("SBAS (06:0E): empty reply");
+      } else {
+        const usageBits = [];
+        const u = Number(state.cfgSbas.usage) || 0;
+        if (u & 0x01) usageBits.push("Ranging");
+        if (u & 0x02) usageBits.push("DiffCorr");
+        if (u & 0x04) usageBits.push("Integrity");
+        const usageLabel = usageBits.length > 0 ? usageBits.join("+") : `0x${S.hexByte(u)}`;
+        const scanHex = (Number(state.cfgSbas.scanMode1 ?? 0) >>> 0).toString(16).toUpperCase().padStart(8, "0");
+        parts.push(`SBAS usage: ${usageLabel} (0x${S.hexByte(u)}), scan 0x${scanHex}`);
+      }
+    }
+    if (state.cfgNmea) {
+      parts.push(`NMEA filter: 0x${S.hexByte(state.cfgNmea.filter ?? 0)}, flags: 0x${S.hexByte(state.cfgNmea.flags ?? 0)}`);
+    }
+    const hasData = parts.length > 0;
+    elements.envExtraReadout.textContent = hasData
+      ? parts.join(" · ")
+      : "SBAS usage / NMEA flags: poll settings to inspect";
+    elements.envExtraReadout.classList.toggle("has-data", hasData);
+  }
+
   function applyCfgHeightToUi(h) {
     state.cfgHeight = h;
     if (h.mode !== null && h.mode !== undefined) {
@@ -984,6 +1015,7 @@
     state.cfgSbas = sbas;
     setSelectValue(elements.sbasMode, sbas.mode ? 1 : 0);
     if (elements.sbasMax) elements.sbasMax.value = String(sbas.empty ? 0 : (sbas.maxSbas ?? 3));
+    updateEnvExtraReadout();
     window.allystarProfileClearCardMarks?.("env");
   }
 
@@ -1000,6 +1032,7 @@
       setSelectValue(elements.nmeaVerSelect, mappedVer, "Ver");
     }
     if (elements.nmeaMaxSv) elements.nmeaMaxSv.value = String(nmea.numSV ?? 0);
+    updateEnvExtraReadout();
     window.allystarProfileClearCardMarks?.("env");
   }
 
@@ -1045,6 +1078,12 @@
     state.cfgMsgRates[data.targetKey] = data.rate;
     state.unsupportedCfgMsg.delete(data.targetKey);
     setMsgRowRate(data.targetKey, data.rate);
+    const entry = msgRowsByKey.get(data.targetKey);
+    if (entry?.row) {
+      entry.row.title = Array.isArray(data.rates) && data.rates.length > 1
+        ? `Port rates: ${data.rates.map((r, idx) => `P${idx}:${r}`).join(", ")}`
+        : "";
+    }
     updateUnsupportedMsgUi();
     updateNmeaWarning();
     window.allystarProfileClearCardMarks?.("msg");
@@ -1664,6 +1703,13 @@
     }
   }
 
+  function antennaTone(statusText) {
+    if (!statusText) return "neutral";
+    if (/OK\b/i.test(statusText)) return "pass";
+    if (/OPEN|SHORT|FAULT|ERR/i.test(statusText)) return "fail";
+    return "warn";
+  }
+
   function render() {
     state.renderTimer = null;
     if (!tracker) return;
@@ -1695,10 +1741,23 @@
       }
     }
 
+    const antTone = antennaTone(snap.antennaStatus);
     if (elements.moduleMeta) {
-      elements.moduleMeta.textContent = state.monVer?.swVersion
-        ? `SW: ${state.monVer.swVersion}`
-        : (snap.antennaStatus || "SW: --");
+      const swPart = state.monVer?.swVersion ? `SW: ${state.monVer.swVersion}` : "SW: --";
+      const antPart = snap.antennaStatus || "Ant: --";
+      const antToneClass = antTone === "pass" ? "tone-good" : (antTone === "fail" ? "tone-bad" : "");
+      elements.moduleMeta.textContent = "";
+      elements.moduleMeta.className = "summary-subtext";
+      elements.moduleMeta.appendChild(document.createTextNode(`${swPart} · `));
+      const antSpan = document.createElement("span");
+      if (antToneClass) antSpan.className = antToneClass;
+      antSpan.textContent = antPart;
+      elements.moduleMeta.appendChild(antSpan);
+    }
+
+    if (elements.antennaBadge) {
+      elements.antennaBadge.textContent = snap.antennaStatus || "Antenna: --";
+      elements.antennaBadge.className = `result ${antTone}`;
     }
 
     if (elements.protoSummary && elements.portBaud) {
@@ -1753,17 +1812,21 @@
 
     // Timing & Survey-in Diagnostics
     const clk = snap.clock;
+    const tp = snap.timTp;
     const tm = snap.navTime;
     const utc = snap.timeUtc;
     const svin = snap.navSvin;
     const isAsbinClock = Boolean(clk?.hasData && clk.protocol === "ASBIN");
+    const isAsbinTp = Boolean(tp?.hasData && tp.protocol === "ASBIN");
+    const isAsbinUtc = Boolean(utc?.hasData && (utc.protocol === "ASBIN" || (typeof utc.source === "string" && utc.source.startsWith("ASBIN"))));
     const clkLive = Boolean(isAsbinClock && Date.now() - clk.updatedAt < 10000);
+    const tpLive = Boolean(isAsbinTp && Date.now() - tp.updatedAt < 10000);
     const tmLive = Boolean(tm?.hasData && Date.now() - tm.updatedAt < 10000);
-    const utcLive = Boolean(utc?.hasData && Date.now() - utc.updatedAt < 10000);
+    const utcLive = Boolean(isAsbinUtc && Date.now() - utc.updatedAt < 10000);
     const svinLive = Boolean(svin?.hasData && Date.now() - svin.updatedAt < 15000);
 
     if (elements.timingStreamState) {
-      const anyLive = clkLive || tmLive || utcLive || svinLive;
+      const anyLive = clkLive || tpLive || tmLive || utcLive || svinLive;
       elements.timingStreamState.textContent = anyLive ? "Live ASBIN" : (state.connected ? "Listening" : "Idle");
       elements.timingStreamState.className = `result ${anyLive ? "pass" : "neutral"}`;
     }
@@ -1799,11 +1862,31 @@
       }
     }
 
+    if (elements.tpQerrValue && elements.tpQerrDetail) {
+      if (isAsbinTp) {
+        if (tp.qErrInvalid) {
+          elements.tpQerrValue.textContent = "Invalid";
+        } else if (Number.isFinite(tp.qErrNs)) {
+          const qSign = tp.qErrNs > 0 ? "+" : "";
+          elements.tpQerrValue.textContent = `${qSign}${tp.qErrNs.toFixed(2)} ns`;
+        } else {
+          elements.tpQerrValue.textContent = "--";
+        }
+        const towStr = Number.isFinite(tp.towSec) ? `${tp.towSec.toFixed(1)}s` : "--";
+        elements.tpQerrDetail.textContent =
+          `${tp.refGnss || "GNSS"} · ${tp.refBase || "GNSS"} · WN ${tp.wn ?? "--"} · TOW ${towStr}${tpLive ? "" : " · stale"}`;
+      } else {
+        elements.tpQerrValue.textContent = "--";
+        elements.tpQerrDetail.textContent = "TIM-TP (0D:01) · passive if emitted";
+      }
+    }
+
     if (elements.navTimeValue && elements.navTimeDetail) {
       if (tm?.hasData) {
         const s = Math.floor((tm.refTowMs || 0) / 1000);
+        const fracPart = Number.isFinite(tm.fracTowNs) && tm.fracTowNs !== 0 ? ` · frac ${tm.fracTowNs} ns` : "";
         elements.navTimeValue.textContent = `${tm.navSysName || "GNSS"} W${tm.week} · ${s}s`;
-        elements.navTimeDetail.textContent = `Leap ${tm.leapSec}s · Err ${tm.timeErrNs} ns (${tm.weekValid ? "W+" : "W-"}${tm.secValid ? "S+" : "S-"}${tm.leapValid ? "L+" : "L-"})${tmLive ? "" : " · stale"}`;
+        elements.navTimeDetail.textContent = `Leap ${tm.leapSec}s · Err ${tm.timeErrNs} ns${fracPart} (${tm.weekValid ? "W+" : "W-"}${tm.secValid ? "S+" : "S-"}${tm.leapValid ? "L+" : "L-"})${tmLive ? "" : " · stale"}`;
       } else {
         elements.navTimeValue.textContent = "--";
         elements.navTimeDetail.textContent = "NAV-TIME (01:05)";
@@ -1811,7 +1894,7 @@
     }
 
     if (elements.timeUtcValue && elements.timeUtcDetail) {
-      if (utc?.hasData) {
+      if (isAsbinUtc) {
         const pad2 = (n) => String(n).padStart(2, "0");
         const hasValidDate =
           Number.isFinite(utc.year) && utc.year >= 1980 && utc.year <= 2199 &&
@@ -1826,7 +1909,10 @@
           : `valid 0x${S.hexByte(validByte)}`;
         const tAccPart = Number.isFinite(utc.tAccNs) ? `tAcc ${utc.tAccNs} ns` : "";
         const msPart = Number.isFinite(utc.msErr) ? `sub-ms ${utc.msErr.toFixed(3)} ms` : "";
-        elements.timeUtcDetail.textContent = [validTag, tAccPart, msPart, utcLive ? "" : "stale"]
+        const iTowVal = Number.isFinite(utc.iTOW) ? utc.iTOW : (Number.isFinite(snap.fix?.iTOW) ? snap.fix.iTOW : null);
+        const towPart = iTowVal !== null ? `iTOW ${iTowVal} ms` : "";
+        const srcPart = utc.source ? utc.source : "";
+        elements.timeUtcDetail.textContent = [validTag, tAccPart, msPart, towPart, srcPart, utcLive ? "" : "stale"]
           .filter(Boolean)
           .join(" · ");
       } else {
@@ -1876,12 +1962,13 @@
     if (elements.timingMsgValue && elements.timingMsgDetail) {
       const liveTags = [];
       if (clkLive) liveTags.push("CLK");
+      if (tpLive) liveTags.push("TP");
       if (tmLive) liveTags.push("TIME");
       if (utcLive) liveTags.push("UTC");
       if (svinLive) liveTags.push("SVIN");
       elements.timingMsgValue.textContent = liveTags.length > 0 ? liveTags.join(" · ") : "Waiting";
       elements.timingMsgDetail.textContent =
-        `CLK:${clkLive ? "live" : "idle"} · TM:${tmLive ? "live" : "idle"} · UTC:${utcLive ? "live" : "idle"} · SVIN:${svinLive ? "live" : "idle"}`;
+        `CLK:${clkLive ? "live" : "idle"} · TP:${tpLive ? "live" : "idle"} · TM:${tmLive ? "live" : "idle"} · UTC:${utcLive ? "live" : "idle"} · SVIN:${svinLive ? "live" : "idle"}`;
     }
 
     if (elements.txtLog) {
@@ -1946,6 +2033,7 @@
   updatePpsUiMode();
   updateSurveyAccNote();
   updateSpdHoldReadout();
+  updateEnvExtraReadout();
 
   document.querySelectorAll("[data-asbin-band]").forEach((cb) => {
     cb.addEventListener("change", syncNavsatHexFromCheckboxes);
@@ -2746,7 +2834,11 @@
     state.unsupportedCfg.clear();
     state.unsupportedCfgMsg.clear();
     state.noReplyCfg.clear();
+    msgRowsByKey.forEach((entry) => {
+      if (entry?.row) entry.row.title = "";
+    });
     updateUnsupportedMsgUi();
+    updateEnvExtraReadout();
     state.baudSelectTouched = false;
     state.activeOpSeq += 1;
     state.activeOpBusy = false;

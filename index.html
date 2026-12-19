@@ -944,7 +944,7 @@
           <span class="summary-label">Module / Firmware (MON-VER)</span>
           <strong id="allystarVersionValue">--</strong>
           <span id="allystarFixSummary" class="summary-subtext">Fix: waiting</span>
-          <span id="allystarModuleMeta" class="summary-subtext">SW: --</span>
+          <span id="allystarModuleMeta" class="summary-subtext">SW: -- · Ant: --</span>
         </div>
         <div class="summary-item">
           <span class="summary-label">Serial Port (CFG-PRT)</span>
@@ -969,7 +969,7 @@
         <div class="section-heading">
           <div>
             <h2>Clock, Time &amp; Survey-in Diagnostics</h2>
-            <span class="muted">Live ASBIN stream &amp; poll · NAV-CLOCK (01:22), NAV-TIME (01:05), NAV-TIMEUTC (01:21) &amp; NAV-SVIN (01:31)</span>
+            <span class="muted">Live ASBIN stream &amp; poll · NAV-CLOCK (01:22), NAV-TIME (01:05), NAV-TIMEUTC (01:21), NAV-SVIN (01:31) &amp; TIM-TP (0D:01)</span>
           </div>
           <div class="button-row wrap-row">
             <button id="allystarPollClockBtn" class="small-button" type="button" disabled>Poll Clock/Time</button>
@@ -977,7 +977,7 @@
             <strong id="allystarTimingStreamState" class="result neutral">Idle</strong>
           </div>
         </div>
-        <div class="timing-grid">
+        <div class="timing-grid timing-grid-3">
           <div class="summary-item">
             <span class="summary-label">Clock Drift &amp; Bias</span>
             <strong id="allystarClkDriftValue">--</strong>
@@ -987,6 +987,11 @@
             <span class="summary-label">Time / Freq Accuracy (1σ)</span>
             <strong id="allystarClkAccValue">--</strong>
             <span id="allystarClkAccDetail" class="summary-subtext">tAcc / fAcc</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">1PPS Quantization (TIM-TP)</span>
+            <strong id="allystarTpQerrValue">--</strong>
+            <span id="allystarTpQerrDetail" class="summary-subtext">TIM-TP (0D:01) · passive if emitted</span>
           </div>
           <div class="summary-item">
             <span class="summary-label">GNSS System Time</span>
@@ -1016,7 +1021,7 @@
           <div class="summary-item">
             <span class="summary-label">ASBIN Stream Status</span>
             <strong id="allystarTimingMsgValue">--</strong>
-            <span id="allystarTimingMsgDetail" class="summary-subtext">CLK:idle · TM:idle · UTC:idle · SVIN:idle</span>
+            <span id="allystarTimingMsgDetail" class="summary-subtext">CLK:idle · TP:idle · TM:idle · UTC:idle · SVIN:idle</span>
           </div>
         </div>
       </section>
@@ -1300,6 +1305,7 @@
               <input id="allystarNmeaMaxSv" type="number" min="0" max="99" value="0">
             </label>
           </div>
+          <div id="allystarEnvExtraReadout" class="prt-mode-readout env-extra-readout">SBAS usage / NMEA flags: poll settings to inspect</div>
           <div class="card-actions">
             <button id="allystarApplyEnvNmeaBtn" class="primary" type="button" disabled>Apply Height + SBAS + NMEA</button>
           </div>
@@ -1441,6 +1447,7 @@
             <span class="muted">Version banner (0A:04), NMEA $G*TXT notices &amp; Info message routing (06:02)</span>
           </div>
           <div class="button-row wrap-row">
+            <strong id="allystarAntennaBadge" class="result neutral">Antenna: --</strong>
             <strong id="allystarMonVerDetailBadge" class="result neutral">MON-VER: --</strong>
             <button id="allystarQueryMonVerBtn" type="button" disabled>Query MON-VER</button>
           </div>

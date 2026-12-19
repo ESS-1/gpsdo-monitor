@@ -372,16 +372,22 @@
           return `proto=${d.protocolId}`;
         }
         if (dec.type === "NAV-POSLLH") {
-          return `lat=${fmtNum(d.lat, 6)} lon=${fmtNum(d.lon, 6)} alt=${fmtNum(d.alt, 1)}m hAcc=${fmtNum(d.hAcc, 1)}m`;
+          const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";
+          return `lat=${fmtNum(d.lat, 6)} lon=${fmtNum(d.lon, 6)} alt=${fmtNum(d.alt, 1)}m hAcc=${fmtNum(d.hAcc, 1)}m${towPart}`;
         }
         if (dec.type === "NAV-POSECEF") {
           return `X=${fmtNum(d.ecefX, 1)} Y=${fmtNum(d.ecefY, 1)} Z=${fmtNum(d.ecefZ, 1)} pAcc=${fmtNum(d.pAcc, 1)}m`;
         }
+        if (dec.type === "NAV-VELECEF") {
+          return `VX=${fmtNum(d.ecefVX, 2)} VY=${fmtNum(d.ecefVY, 2)} VZ=${fmtNum(d.ecefVZ, 2)} sAcc=${fmtNum(d.sAcc, 2)}m/s`;
+        }
         if (dec.type === "NAV-VELNED") {
-          return `v2d=${fmtNum(d.speed2D, 2)}m/s hdg=${fmtNum(d.heading, 1)}deg`;
+          const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";
+          return `v2d=${fmtNum(d.speed2D, 2)}m/s hdg=${fmtNum(d.heading, 1)}deg${towPart}`;
         }
         if (dec.type === "NAV-DOP") {
-          return `g=${fmtNum(d.gDop, 1)} p=${fmtNum(d.pDop, 1)} h=${fmtNum(d.hDop, 1)} v=${fmtNum(d.vDop, 1)} t=${fmtNum(d.tDop, 1)}`;
+          const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";
+          return `g=${fmtNum(d.gDop, 1)} p=${fmtNum(d.pDop, 1)} h=${fmtNum(d.hDop, 1)} v=${fmtNum(d.vDop, 1)} t=${fmtNum(d.tDop, 1)}${towPart}`;
         }
         if (dec.type === "NAV-TIME") {
           return `${d.navSysName} W${d.week}/${fmtNum(d.refTowMs / 1000, 1)}s leap=${d.leapSec} err=${d.timeErrNs}ns`;
@@ -389,10 +395,12 @@
         if (dec.type === "NAV-TIMEUTC") {
           const pad2 = (n) => String(n).padStart(2, "0");
           const pad3 = (n) => String(n).padStart(3, "0");
-          return `${d.year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}.${pad3(d.ms)} UTC valid=0x${hexByte(d.valid)}`;
+          const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";
+          return `${d.year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}.${pad3(d.ms)} UTC valid=0x${hexByte(d.valid)}${towPart}`;
         }
         if (dec.type === "NAV-CLOCK") {
-          return `bias=${d.clkBNs}ns drift=${d.driftPpb}ppb tAcc=${d.tAccNs}ns fAcc=${fmtNum(d.fAccPpb, 2)}ppb`;
+          const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";
+          return `bias=${d.clkBNs}ns drift=${d.driftPpb}ppb tAcc=${d.tAccNs}ns fAcc=${fmtNum(d.fAccPpb, 2)}ppb${towPart}`;
         }
         if (dec.type === "NAV-SVINFO") {
           const sats = d.satellites || [];
@@ -404,7 +412,18 @@
           return `posUsed=${d.posUsed} std=${fmtNum(d.meanStdDevM, 3)}m valid=${d.valid ? 1 : 0} done=${d.finished ? 1 : 0}`;
         }
         if (dec.type === "NAV-AUTO") {
-          return `fix=${d.fixState} ${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+          const pad2 = (n) => String(n).padStart(2, "0");
+          const posPart = d.lat !== null && d.lon !== null
+            ? ` lat=${fmtNum(d.lat, 6)} lon=${fmtNum(d.lon, 6)}${d.alt !== null ? ` alt=${fmtNum(d.alt, 1)}m` : ""}`
+            : "";
+          return `fix=${d.fixState} ${d.year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}${posPart}`;
+        }
+        if (dec.type === "TIM-TP") {
+          const qStr = d.qErrInvalid ? "invalid" : `${fmtNum(d.qErrNs, 2)}ns`;
+          return `qErr=${qStr} wn=${d.wn} tow=${fmtNum(d.towSec, 1)}s ref=${d.refGnss}/${d.refBase}`;
+        }
+        if (dec.type === "TIM-TM2") {
+          return `ch=${d.ch} cnt=${d.count} wn=${d.wnR} acc=${d.accEstNs}ns valid=${d.timeValid ? 1 : 0}`;
         }
       }
     }

@@ -275,6 +275,7 @@ main {
   color: var(--muted);
   font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .tone-good {
@@ -673,14 +674,26 @@ dialog.prt-dialog::backdrop {
   min-height: 36px;
   display: flex;
   align-items: center;
-  padding: 0 10px;
+  padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel-strong);
   font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+
+.env-extra-readout {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.env-extra-readout.has-data {
+  color: var(--text);
 }
 
 .warning-banner code {
@@ -1037,6 +1050,7 @@ button.meta-link-btn:hover:not(:disabled) {
 }
 
 @media (min-width: 1101px) {
+  .timing-grid.timing-grid-3,
   .nav-telemetry-split .timing-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1314,12 +1328,14 @@ button.meta-link-btn:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 26px;
   padding: 3px 8px;
   border-radius: 4px;
   background: #ffffff;
   border: 1px solid var(--line);
   font-family: "Cascadia Mono", Consolas, "Liberation Mono", monospace;
   font-size: 11px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   color: var(--text);
@@ -1332,6 +1348,16 @@ button.meta-link-btn:hover:not(:disabled) {
   background: #e6f4f1;
 }
 
+.unpositioned-chip.unhealthy {
+  border-color: #e4a6a0;
+  background: var(--bad-bg);
+}
+
+.unpositioned-chip.unhealthy:hover,
+.unpositioned-chip.unhealthy.active {
+  border-color: var(--bad);
+}
+
 .unpos-glyph {
   font-weight: 700;
 }
@@ -1339,6 +1365,12 @@ button.meta-link-btn:hover:not(:disabled) {
 .unpos-cno {
   color: var(--muted);
   font-size: 10.5px;
+}
+
+.unpos-unhealthy {
+  color: var(--bad);
+  font-weight: 700;
+  font-size: 11px;
 }
 
 .skyplot-legend {

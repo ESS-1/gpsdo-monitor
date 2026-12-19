@@ -194,7 +194,7 @@
     const fix = snap.fix || {};
     const staleSuffix = fix.hasData && !fix.active ? " · stale" : "";
     const ecefCoordText =
-      fix.ecefX !== null && fix.ecefY !== null && fix.ecefZ !== null
+      Number.isFinite(fix.ecefX) && Number.isFinite(fix.ecefY) && Number.isFinite(fix.ecefZ)
         ? `ECEF ${fix.ecefX.toFixed(1)}, ${fix.ecefY.toFixed(1)}, ${fix.ecefZ.toFixed(1)} m`
         : "";
 
@@ -245,7 +245,7 @@
     }
 
     const ecefVelText =
-      fix.ecefVX !== null && fix.ecefVY !== null && fix.ecefVZ !== null
+      Number.isFinite(fix.ecefVX) && Number.isFinite(fix.ecefVY) && Number.isFinite(fix.ecefVZ)
         ? `ECEF ${formatSignedVelocity(fix.ecefVX)}, ${formatSignedVelocity(fix.ecefVY)}, ${formatSignedVelocity(fix.ecefVZ)} m/s`
         : "";
     const vecActive = Boolean(fix.pvActive || fix.solActive);
@@ -253,13 +253,14 @@
     if (fix.velN !== null && fix.velE !== null && fix.velU !== null) {
       elements.velEnuValue.textContent =
         `N ${formatSignedVelocity(fix.velN)} · E ${formatSignedVelocity(fix.velE)} · U ${formatSignedVelocity(fix.velU)} m/s`;
-      const velSource = fix.pvActive || !fix.solActive ? (fix.source || "Binary PVT") : "CASIC NAV-SOL";
+      const velSource = fix.pvActive || !fix.solActive ? (fix.source || "Binary PVT") : (fix.solSource || "CASIC NAV-SOL");
       elements.velEnuDetail.textContent =
         `${velSource} ENU${ecefVelText ? ` · ${ecefVelText}` : " components"}${vecStale}`;
     } else if (ecefVelText) {
       elements.velEnuValue.textContent =
         `X ${formatSignedVelocity(fix.ecefVX)} · Y ${formatSignedVelocity(fix.ecefVY)} · Z ${formatSignedVelocity(fix.ecefVZ)} m/s`;
-      elements.velEnuDetail.textContent = `CASIC NAV-SOL ECEF velocity${vecStale}`;
+      const ecefSource = fix.solSource || fix.source || "CASIC NAV-SOL";
+      elements.velEnuDetail.textContent = `${ecefSource} ECEF velocity${vecStale}`;
     } else {
       elements.velEnuValue.textContent = "--";
       elements.velEnuDetail.textContent = "Requires binary PVT/velocity telemetry";
@@ -632,6 +633,9 @@
     const cnoText = sat.cno > 0 ? `${sat.cno} dB-Hz` : "0 dB-Hz";
     const usedText = sat.used ? "Used in fix" : "Tracked";
     const extra = [];
+    if (sat.unhealthy) {
+      extra.push("UNHEALTHY");
+    }
     if (Number.isFinite(sat.prRes)) {
       extra.push(`Res ${formatPrRes(sat.prRes)}`);
     }
@@ -640,6 +644,9 @@
     }
     if (Number.isFinite(sat.chn)) {
       extra.push(`Ch ${sat.chn}`);
+    }
+    if (Number.isFinite(sat.svidRaw) && sat.svidRaw !== sat.svid) {
+      extra.push(`Raw ${sat.svidRaw}`);
     }
     if (sat.elev !== null && sat.azim !== null) {
       return [
@@ -681,7 +688,8 @@
       if (plottable.length > 0) {
         elements.inspectInfo.textContent = "Hover or click a satellite to inspect";
       } else if (unpositioned.length > 0) {
-        elements.inspectInfo.textContent = `Acquiring ${unpositioned.length} satellites (awaiting ephemeris & fix for coordinates)`;
+        const noun = unpositioned.length === 1 ? "satellite" : "satellites";
+        elements.inspectInfo.textContent = `Acquiring ${unpositioned.length} ${noun} (awaiting ephemeris & fix for coordinates)`;
       } else {
         elements.inspectInfo.textContent = "Satellites have no elevation/azimuth yet";
       }
@@ -742,9 +750,11 @@
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "unpositioned-chip";
+          if (sat.unhealthy) btn.classList.add("unhealthy");
           if (key === activeKey) btn.classList.add("active");
           btn.setAttribute("aria-pressed", String(key === state.selectedKey));
           btn.dataset.satKey = key;
+          btn.title = formatSatInspection(sat);
 
           const glyph = document.createElement("span");
           glyph.className = "unpos-glyph";
@@ -757,6 +767,13 @@
 
           btn.appendChild(glyph);
           btn.appendChild(cno);
+          if (sat.unhealthy) {
+            const warnTag = document.createElement("span");
+            warnTag.className = "unpos-unhealthy";
+            warnTag.textContent = "!";
+            warnTag.setAttribute("aria-label", "Unhealthy");
+            btn.appendChild(warnTag);
+          }
 
           btn.addEventListener("mouseenter", () => {
             state.hoveredKey = key;
@@ -832,6 +849,18 @@
             "stroke-width": "2",
             ...(isWeak ? { "stroke-dasharray": "2.5 1.8" } : {})
           };
+
+      if (sat.unhealthy) {
+        g.appendChild(svgEl("circle", {
+          cx: 0,
+          cy: 0,
+          r: 10.5,
+          fill: "none",
+          stroke: "#b42318",
+          "stroke-width": "1.6",
+          "stroke-dasharray": "2.5 2"
+        }));
+      }
 
       if (style.shape === "diamond") {
         g.appendChild(svgEl("polygon", { points: "0,-8.5 8.5,0 0,8.5 -8.5,0", ...shapeAttrs }));
@@ -911,6 +940,9 @@
 
       const tdPrn = document.createElement("td");
       tdPrn.textContent = String(sat.svid);
+      if (Number.isFinite(sat.svidRaw) && sat.svidRaw !== sat.svid) {
+        tdPrn.title = `Raw SVID ${sat.svidRaw}`;
+      }
       tr.appendChild(tdPrn);
 
       const tdElev = document.createElement("td");
@@ -952,9 +984,14 @@
       tr.appendChild(tdRes);
 
       const tdUsed = document.createElement("td");
-      tdUsed.textContent = sat.used ? "Yes" : "No";
-      if (sat.used) {
-        tdUsed.className = "tone-good";
+      if (sat.unhealthy) {
+        tdUsed.textContent = sat.used ? "Yes (Unhealthy)" : "No (Unhealthy)";
+        tdUsed.className = sat.used ? "tone-warn" : "tone-bad";
+      } else {
+        tdUsed.textContent = sat.used ? "Yes" : "No";
+        if (sat.used) {
+          tdUsed.className = "tone-good";
+        }
       }
       tr.appendChild(tdUsed);
 

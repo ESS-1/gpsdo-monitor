@@ -1023,14 +1023,15 @@
     const upText = snap.runTime?.hasData ? `Up: ${formatDurationMs(snap.runTime.ms)}` : "Up: --";
     const moText = snap.operatingMode?.raw ? ` · MO=${snap.operatingMode.raw}` : "";
     if (elements.moduleMeta) {
-      elements.moduleMeta.textContent = `${antText} · ${upText}${moText}`;
       const tone = antennaTone(snap.antennaStatus);
-      elements.moduleMeta.className =
-        tone === "pass"
-          ? "summary-subtext tone-good"
-          : tone === "fail"
-            ? "summary-subtext tone-bad"
-            : "summary-subtext";
+      const toneClass = tone === "pass" ? "tone-good" : (tone === "fail" ? "tone-bad" : "");
+      elements.moduleMeta.textContent = "";
+      elements.moduleMeta.className = "summary-subtext";
+      const antSpan = document.createElement("span");
+      if (toneClass) antSpan.className = toneClass;
+      antSpan.textContent = antText;
+      elements.moduleMeta.appendChild(antSpan);
+      elements.moduleMeta.appendChild(document.createTextNode(` · ${upText}${moText}`));
     }
 
     if (elements.antennaBadge) {
@@ -1126,9 +1127,12 @@
     if (!elements.timingStreamState) {
       return;
     }
-    const clock = snap.clock || { hasData: false, active: false };
-    const timTp = snap.timTp || { hasData: false, active: false };
-    const timeUtc = snap.timeUtc || { hasData: false, active: false };
+    const rawClock = snap.clock || { hasData: false, active: false };
+    const rawTp = snap.timTp || { hasData: false, active: false };
+    const rawUtc = snap.timeUtc || { hasData: false, active: false };
+    const clock = rawClock.protocol === "ASBIN" ? { hasData: false, active: false } : rawClock;
+    const timTp = rawTp.protocol === "ASBIN" ? { hasData: false, active: false } : rawTp;
+    const timeUtc = rawUtc.protocol === "ASBIN" ? { hasData: false, active: false } : rawUtc;
     const navStatus = snap.navStatus || { hasData: false, active: false };
     const runTime = snap.runTime || { hasData: false, active: false };
     const clockActive = Boolean(clock.active);
@@ -1233,13 +1237,14 @@
         const pad3 = (n) => String(n).padStart(3, "0");
         elements.timeUtcValue.textContent =
           `${timeUtc.year}-${pad2(timeUtc.month)}-${pad2(timeUtc.day)} ${pad2(timeUtc.hour)}:${pad2(timeUtc.min)}:${pad2(timeUtc.sec)}`;
-        const errText = timeUtc.msErr !== null ? `err ${timeUtc.msErr.toFixed(2)} ms` : "";
-        const tAccText = timeUtc.tAccNs !== null
+        const errText = Number.isFinite(timeUtc.msErr) ? `err ${timeUtc.msErr.toFixed(2)} ms` : "";
+        const tAccText = Number.isFinite(timeUtc.tAccNs)
           ? `1σ ±${timeUtc.tAccNs >= 100 ? timeUtc.tAccNs.toFixed(0) : timeUtc.tAccNs.toFixed(1)} ns`
           : "";
+        const msStr = `.${pad3(Number.isFinite(timeUtc.ms) ? Math.max(0, Math.round(timeUtc.ms)) : 0)} UTC`;
         const validTag = (timeUtc.valid & 0x07) === 0x07 ? "Valid" : `valid 0x${S.hexByte(timeUtc.valid)}`;
         elements.timeUtcDetail.textContent =
-          [`.${pad3(timeUtc.ms)} UTC`, validTag, errText, tAccText, utcActive ? "" : "stale"]
+          [msStr, validTag, errText, tAccText, utcActive ? "" : "stale"]
             .filter(Boolean)
             .join(" · ");
       } else {
