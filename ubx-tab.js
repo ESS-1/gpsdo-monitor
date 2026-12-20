@@ -776,7 +776,7 @@
       const resInput = document.createElement("input");
       resInput.type = "number";
       resInput.min = "0";
-      resInput.max = "64";
+      resInput.max = "255";
       resInput.className = "ubx-gnss-ch-input";
       resInput.value = String(item.defaultRes);
       resInput.setAttribute("aria-label", `${item.name} reserved tracking channels`);
@@ -790,7 +790,7 @@
       const maxInput = document.createElement("input");
       maxInput.type = "number";
       maxInput.min = "0";
-      maxInput.max = "64";
+      maxInput.max = "255";
       maxInput.className = "ubx-gnss-ch-input";
       maxInput.value = String(item.defaultMax);
       maxInput.setAttribute("aria-label", `${item.name} max tracking channels`);
@@ -1968,8 +1968,8 @@
       for (const [id, row] of gnssRowsById.entries()) {
         if (state.unsupportedGnssIds.has(id)) continue;
         const prev = existing.get(id);
-        const resTrkCh = clampInt(row.resInput?.value, 0, 64, row.item.defaultRes);
-        const maxTrkCh = clampInt(row.maxInput?.value, resTrkCh, 64, row.item.defaultMax);
+        const resTrkCh = clampInt(row.resInput?.value, 0, 255, row.item.defaultRes);
+        const maxTrkCh = clampInt(row.maxInput?.value, resTrkCh, 255, row.item.defaultMax);
         blocks.push({
           gnssId: id,
           resTrkCh,
@@ -2763,34 +2763,56 @@
   }
 
   function exportTrendsCsv() {
-    const meta = [
-      { key: "qerr", metric: "qerr_ns", unit: "ns" },
-      { key: "clkd", metric: "clk_drift_ppb", unit: "ppb" },
-      { key: "svin", metric: "svin_mean_acc_m", unit: "m" },
-      { key: "noise", metric: "rf_noise_per_ms", unit: "cnt" },
-      { key: "agc", metric: "rf_agc_pct", unit: "%" },
-      { key: "jam", metric: "rf_jam_ind", unit: "0..255" }
+    const columns = [
+      { key: "qerr", header: "qerr_ns", format: (v) => String(Number(v.toFixed(3))) },
+      { key: "clkd", header: "clk_drift_ppb", format: (v) => String(Number(v.toFixed(3))) },
+      { key: "svin", header: "svin_mean_acc_m", format: (v) => String(Number(v.toFixed(4))) },
+      { key: "noise", header: "rf_noise_per_ms", format: (v) => String(Math.round(v)) },
+      { key: "agc", header: "rf_agc_pct", format: (v) => String(Number(v.toFixed(2))) },
+      { key: "jam", header: "rf_jam_ind", format: (v) => String(Math.round(v)) }
     ];
-    const rows = [];
-    for (const m of meta) {
-      const arr = state.trends[m.key];
+    const samples = [];
+    for (const col of columns) {
+      const arr = state.trends[col.key];
       if (!Array.isArray(arr)) continue;
       for (const pt of arr) {
         const t = typeof pt === "number" ? Date.now() : pt.t;
         const v = typeof pt === "number" ? pt : pt.v;
         if (!Number.isFinite(v)) continue;
-        rows.push({ t, metric: m.metric, value: v, unit: m.unit });
+        samples.push({ t, key: col.key, value: v });
       }
     }
-    if (rows.length === 0) {
+    if (samples.length === 0) {
       setCommandStatus("No data", "warn", "No trend samples collected yet to export");
       return;
     }
-    rows.sort((a, b) => a.t - b.t);
-    const lines = ["timestamp_iso,unix_ms,metric,value,unit"];
-    for (const r of rows) {
-      lines.push(`${new Date(r.t).toISOString()},${r.t},${r.metric},${r.value},${r.unit}`);
+    samples.sort((a, b) => a.t - b.t);
+
+    // Group samples from the same second into one wide row without dropping >1 Hz repeats
+    const rows = [];
+    for (const s of samples) {
+      const sec = Math.floor(s.t / 1000);
+      const last = rows[rows.length - 1];
+      if (last && last.sec === sec && last.values[s.key] === undefined) {
+        last.values[s.key] = s.value;
+      } else {
+        rows.push({ t: s.t, sec, values: { [s.key]: s.value } });
+      }
     }
+
+    const t0 = rows[0].t;
+    const formatUtc = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+    const header = ["timestamp_utc", "elapsed_s", "unix_ms", ...columns.map((c) => c.header)].join(",");
+    const lines = [header];
+    for (const row of rows) {
+      const elapsedS = ((row.t - t0) / 1000).toFixed(1);
+      const metricCells = columns.map((c) => {
+        const v = row.values[c.key];
+        return v === undefined ? "" : c.format(v);
+      });
+      lines.push([formatUtc(row.t), elapsedS, row.t, ...metricCells].join(","));
+    }
+
     const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2801,7 +2823,7 @@
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setCommandStatus("Exported CSV", "pass", `Saved ${rows.length} trend samples to ${a.download}`);
+    setCommandStatus("Exported CSV", "pass", `Saved ${rows.length} rows (${samples.length} samples) to ${a.download}`);
   }
 
   function drawSparklineChart(canvas, values, options) {

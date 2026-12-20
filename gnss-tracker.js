@@ -1149,6 +1149,11 @@
       }
 
       satellites.sort((a, b) => {
+        const aUsed = a.used ? 1 : 0;
+        const bUsed = b.used ? 1 : 0;
+        if (aUsed !== bUsed) {
+          return bUsed - aUsed;
+        }
         if (a.system !== b.system) {
           const order = { GPS: 0, BDS: 1, GLONASS: 2, GALILEO: 3, QZSS: 4, SBAS: 5, OTHER: 6 };
           return (order[a.system] ?? 9) - (order[b.system] ?? 9);

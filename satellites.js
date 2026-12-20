@@ -930,8 +930,11 @@
       const tr = document.createElement("tr");
       tr.dataset.satKey = key;
       tr.tabIndex = 0;
+      if (sat.used) {
+        tr.classList.add("sat-row-used");
+      }
       if (key === activeKey) {
-        tr.className = "sat-row-active";
+        tr.classList.add("sat-row-active");
       }
 
       const tdSys = document.createElement("td");

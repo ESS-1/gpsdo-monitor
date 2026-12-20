@@ -141,8 +141,8 @@
       const maxInput = elements.gnssList.querySelector(`input[data-ubx-max-id="${id}"]`);
       out[id] = {
         enable: Boolean(cb.checked),
-        resTrkCh: resInput ? Math.max(0, Math.min(64, Math.round(Number(resInput.value)) || 0)) : 0,
-        maxTrkCh: maxInput ? Math.max(0, Math.min(64, Math.round(Number(maxInput.value)) || 0)) : 0
+        resTrkCh: resInput ? Math.max(0, Math.min(255, Math.round(Number(resInput.value)) || 0)) : 0,
+        maxTrkCh: maxInput ? Math.max(0, Math.min(255, Math.round(Number(maxInput.value)) || 0)) : 0
       };
     });
     return out;
@@ -413,15 +413,15 @@
           cb.checked = cfg.enable;
           changed = true;
         }
-        if (resInput && Number.isFinite(Number(cfg.resTrkCh))) {
-          const v = Math.max(0, Math.min(64, Math.round(Number(cfg.resTrkCh))));
+        if (resInput && cfg.resTrkCh !== null && cfg.resTrkCh !== undefined && cfg.resTrkCh !== "" && Number.isFinite(Number(cfg.resTrkCh))) {
+          const v = Math.max(0, Math.min(255, Math.round(Number(cfg.resTrkCh))));
           if (Number(resInput.value) !== v) {
             resInput.value = String(v);
             changed = true;
           }
         }
-        if (maxInput && Number.isFinite(Number(cfg.maxTrkCh))) {
-          const v = Math.max(0, Math.min(64, Math.round(Number(cfg.maxTrkCh))));
+        if (maxInput && cfg.maxTrkCh !== null && cfg.maxTrkCh !== undefined && cfg.maxTrkCh !== "" && Number.isFinite(Number(cfg.maxTrkCh))) {
+          const v = Math.max(0, Math.min(255, Math.round(Number(cfg.maxTrkCh))));
           if (Number(maxInput.value) !== v) {
             maxInput.value = String(v);
             changed = true;

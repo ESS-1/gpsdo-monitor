@@ -1436,8 +1436,25 @@ button.meta-link-btn:hover:not(:disabled) {
   outline-offset: -2px;
 }
 
-#satBody tr.sat-row-active td {
-  background: #e6f4f1;
+#satBody tr.sat-row-used td {
+  background: #f0faf6;
+}
+
+#satBody tr.sat-row-used td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+#satBody tr.sat-row-used td:nth-child(2) {
+  font-weight: 600;
+}
+
+#satBody tr.sat-row-used[data-sat-key]:hover td {
+  background: #e3f5ee;
+}
+
+#satBody tr.sat-row-active td,
+#satBody tr.sat-row-used.sat-row-active td {
+  background: #d8efe9;
 }
 
 @media (max-width: 1100px) {
