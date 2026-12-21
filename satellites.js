@@ -379,16 +379,7 @@
   function initWorldMap() {
     const svg = elements.worldMap;
     if (!svg) return;
-    svg.textContent = "";
-
-    svg.appendChild(svgEl("image", {
-      href: "world-map.webp",
-      x: 0,
-      y: 0,
-      width: 360,
-      height: 180,
-      preserveAspectRatio: "none"
-    }));
+    svg.querySelectorAll(".world-map-grid, .world-map-overlay").forEach((el) => el.remove());
 
     const grid = svgEl("g", { class: "world-map-grid" });
     for (const lat of [-60, -30, 0, 30, 60]) {
