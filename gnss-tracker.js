@@ -247,16 +247,21 @@
       if (talker === "GQ") markSystem("QZSS", now);
       if (talker === "GS") markSystem("SBAS", now);
 
+      const mapNmeaSystemId = (sysId) => {
+        if (sysId === 1) return "GPS";
+        if (sysId === 2) return "GLONASS";
+        if (sysId === 3) return "GALILEO";
+        if (sysId === 4) return "BDS";
+        if (sysId === 5) return state.gsaSlotPrns.QZSS.length > 0 ? "QZSS" : "BDS";
+        if (sysId === 6) return "QZSS";
+        return null;
+      };
+
       if (sentence === "GSA") {
-        // NMEA 4.10 systemId may appear in field 18: 1=GPS, 2=GLONASS, 3=Galileo, 4/5=BDS, 6=QZSS
+        // NMEA 4.10 systemId may appear in field 18: 1=GPS, 2=GLONASS, 3=Galileo, 4=BDS, 5=QZSS/BDS, 6=QZSS
         let sys = (talker === "GN" || talker === "GP") ? null : mapTalkerToSystem(talker);
         if (!sys && fields.length >= 19 && /^\d+$/.test(fields[18].trim())) {
-          const sysId = parseInt(fields[18].trim(), 10);
-          if (sysId === 1) sys = "GPS";
-          else if (sysId === 2) sys = "GLONASS";
-          else if (sysId === 3) sys = "GALILEO";
-          else if (sysId === 4 || sysId === 5) sys = "BDS";
-          else if (sysId === 6) sys = "QZSS";
+          sys = mapNmeaSystemId(parseInt(fields[18].trim(), 10));
         }
         const prns = [];
         for (let i = 3; i <= 14 && i < fields.length; i += 1) {
@@ -321,13 +326,7 @@
         // $xxGRS,hhmmss.ss,mode,r1..r12[,systemId,signalId]
         let sys = (talker === "GN" || talker === "GP") ? null : mapTalkerToSystem(talker);
         if (!sys && fields.length >= 16 && /^\d+$/.test((fields[15] || "").trim())) {
-          const sysId = parseInt(fields[15].trim(), 10);
-          if (sysId === 1) sys = "GPS";
-          else if (sysId === 2) sys = "GLONASS";
-          else if (sysId === 3) sys = "GALILEO";
-          else if (sysId === 4) sys = "BDS";
-          else if (sysId === 5) sys = state.gsaSlotPrns.QZSS.length > 0 ? "QZSS" : "BDS";
-          else if (sysId === 6) sys = "QZSS";
+          sys = mapNmeaSystemId(parseInt(fields[15].trim(), 10));
         }
         const utcTag = (fields[1] || "").trim();
         if (!sys && talker === "GN" && state.gsaMixedSlots.length > 0 && now - state.gsaMixedEpochAt <= OBSERVE_WINDOW_MS) {
@@ -401,13 +400,15 @@
         }
         const sys = (talker === "GN" || talker === "GP") ? null : mapTalkerToSystem(talker);
         const builderKey = head;
-        if (msgNum === 1 || !state.gsvBuilders[builderKey]) {
+        const existingBuilder = state.gsvBuilders[builderKey];
+        if (msgNum === 1 || !existingBuilder || existingBuilder.totalMsgs !== totalMsgs) {
           state.gsvBuilders[builderKey] = {
             totalMsgs,
-            items: []
+            parts: new Map()
           };
         }
         const builder = state.gsvBuilders[builderKey];
+        const partItems = [];
         for (let i = 4; i + 3 < fields.length; i += 4) {
           const svid = parseInt(fields[i], 10);
           if (!Number.isFinite(svid) || svid <= 0) continue;
@@ -418,7 +419,7 @@
           if (!satSys) continue;
           markSystem(satSys, now);
           const usedTs = state.gsaUsedAt[satSys]?.get(svid) || 0;
-          builder.items.push({
+          partItems.push({
             system: satSys,
             svid,
             elev: Number.isFinite(elev) ? elev : null,
@@ -428,9 +429,17 @@
             source: "NMEA"
           });
         }
-        if (msgNum >= totalMsgs) {
+        if (msgNum <= totalMsgs) {
+          builder.parts.set(msgNum, partItems);
+        }
+        if (builder.parts.size >= totalMsgs) {
+          const allItems = [];
+          for (let partIdx = 1; partIdx <= totalMsgs; partIdx += 1) {
+            const chunk = builder.parts.get(partIdx);
+            if (chunk) allItems.push(...chunk);
+          }
           const grouped = { GPS: [], BDS: [], GLONASS: [], GALILEO: [], QZSS: [], SBAS: [] };
-          for (const sat of builder.items) {
+          for (const sat of allItems) {
             if (grouped[sat.system]) {
               grouped[sat.system].push(sat);
             }
@@ -439,7 +448,7 @@
             state.nmeaSatellites[sys] = grouped[sys];
             state.nmeaSatUpdatedAt[sys] = now;
           } else {
-            if (talker === "GP" && builder.items.length === 0) {
+            if (talker === "GP" && allItems.length === 0) {
               state.nmeaSatellites.GPS = [];
               state.nmeaSatUpdatedAt.GPS = now;
             }
@@ -477,10 +486,10 @@
           const sep = parseFloat(fields[11]);
           if (Number.isFinite(sep)) {
             state.nmeaFix.sepGeoid = sep;
-            if (state.nmeaFix.alt !== null) {
-              state.nmeaFix.height = state.nmeaFix.alt + sep;
-            }
           }
+        }
+        if (Number.isFinite(state.nmeaFix.alt) && Number.isFinite(state.nmeaFix.sepGeoid)) {
+          state.nmeaFix.height = state.nmeaFix.alt + state.nmeaFix.sepGeoid;
         }
         if (fields.length >= 14 && fields[13]) {
           const age = parseFloat(fields[13]);
@@ -1176,6 +1185,14 @@
         if (primary[key] !== null && primary[key] !== undefined) return primary[key];
         if (fallback[key] !== null && fallback[key] !== undefined) return fallback[key];
         if (sol && sol[key] !== null && sol[key] !== undefined) return sol[key];
+        if (
+          primary !== state.nmeaFix &&
+          fallback !== state.nmeaFix &&
+          state.nmeaFix[key] !== null &&
+          state.nmeaFix[key] !== undefined
+        ) {
+          return state.nmeaFix[key];
+        }
         return null;
       };
 

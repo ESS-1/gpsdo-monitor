@@ -131,14 +131,21 @@
     return el ? Boolean(el.checked) : Boolean(fallback);
   }
 
+  function findGnssInput(attrSelector, datasetKey, id) {
+    if (!elements.gnssList) return null;
+    const target = String(id);
+    return Array.from(elements.gnssList.querySelectorAll(attrSelector))
+      .find((el) => el.dataset[datasetKey] === target) || null;
+  }
+
   function readGnssFromUi() {
     const out = {};
     if (!elements.gnssList) return out;
     elements.gnssList.querySelectorAll("input[data-ubx-gnss-id]").forEach((cb) => {
       const id = cb.dataset.ubxGnssId;
       if (!id) return;
-      const resInput = elements.gnssList.querySelector(`input[data-ubx-res-id="${id}"]`);
-      const maxInput = elements.gnssList.querySelector(`input[data-ubx-max-id="${id}"]`);
+      const resInput = findGnssInput("input[data-ubx-res-id]", "ubxResId", id);
+      const maxInput = findGnssInput("input[data-ubx-max-id]", "ubxMaxId", id);
       out[id] = {
         enable: Boolean(cb.checked),
         resTrkCh: resInput ? Math.max(0, Math.min(255, Math.round(Number(resInput.value)) || 0)) : 0,
@@ -289,8 +296,10 @@
   }
 
   function applySelectInt(cardKey, id, rawVal, min, max, suffix) {
+    if (rawVal === null || rawVal === undefined || rawVal === "" || typeof rawVal === "boolean") return false;
+    if (typeof rawVal === "string" && rawVal.trim() === "") return false;
     const n = Math.round(Number(rawVal));
-    if (rawVal === null || rawVal === undefined || rawVal === "" || !Number.isFinite(n)) return false;
+    if (!Number.isFinite(n)) return false;
     const clamped = Math.max(min, Math.min(max, n));
     const el = byId(id);
     if (!el) return false;
@@ -320,8 +329,10 @@
   }
 
   function applyNum(cardKey, id, rawVal, min, max, isInt) {
+    if (rawVal === null || rawVal === undefined || rawVal === "" || typeof rawVal === "boolean") return false;
+    if (typeof rawVal === "string" && rawVal.trim() === "") return false;
     const parsed = isInt ? Math.round(Number(rawVal)) : Number(rawVal);
-    if (rawVal === null || rawVal === undefined || rawVal === "" || !Number.isFinite(parsed)) return false;
+    if (!Number.isFinite(parsed)) return false;
     const clamped = Math.max(min, Math.min(max, parsed));
     const el = byId(id);
     if (!el) return false;
@@ -403,24 +414,40 @@
     if (profile.gnss && typeof profile.gnss === "object" && elements.gnssList) {
       for (const [id, cfg] of Object.entries(profile.gnss)) {
         if (!cfg || typeof cfg !== "object") continue;
-        const cb = elements.gnssList.querySelector(`input[data-ubx-gnss-id="${id}"]`);
+        const cb = findGnssInput("input[data-ubx-gnss-id]", "ubxGnssId", id);
         if (!cb) continue;
         const row = cb.closest(".constellation-row");
-        const resInput = elements.gnssList.querySelector(`input[data-ubx-res-id="${id}"]`);
-        const maxInput = elements.gnssList.querySelector(`input[data-ubx-max-id="${id}"]`);
+        const resInput = findGnssInput("input[data-ubx-res-id]", "ubxResId", id);
+        const maxInput = findGnssInput("input[data-ubx-max-id]", "ubxMaxId", id);
         let changed = false;
         if (typeof cfg.enable === "boolean" && cb.checked !== cfg.enable) {
           cb.checked = cfg.enable;
           changed = true;
         }
-        if (resInput && cfg.resTrkCh !== null && cfg.resTrkCh !== undefined && cfg.resTrkCh !== "" && Number.isFinite(Number(cfg.resTrkCh))) {
+        if (
+          resInput &&
+          cfg.resTrkCh !== null &&
+          cfg.resTrkCh !== undefined &&
+          cfg.resTrkCh !== "" &&
+          typeof cfg.resTrkCh !== "boolean" &&
+          !(typeof cfg.resTrkCh === "string" && cfg.resTrkCh.trim() === "") &&
+          Number.isFinite(Number(cfg.resTrkCh))
+        ) {
           const v = Math.max(0, Math.min(255, Math.round(Number(cfg.resTrkCh))));
           if (Number(resInput.value) !== v) {
             resInput.value = String(v);
             changed = true;
           }
         }
-        if (maxInput && cfg.maxTrkCh !== null && cfg.maxTrkCh !== undefined && cfg.maxTrkCh !== "" && Number.isFinite(Number(cfg.maxTrkCh))) {
+        if (
+          maxInput &&
+          cfg.maxTrkCh !== null &&
+          cfg.maxTrkCh !== undefined &&
+          cfg.maxTrkCh !== "" &&
+          typeof cfg.maxTrkCh !== "boolean" &&
+          !(typeof cfg.maxTrkCh === "string" && cfg.maxTrkCh.trim() === "") &&
+          Number.isFinite(Number(cfg.maxTrkCh))
+        ) {
           const v = Math.max(0, Math.min(255, Math.round(Number(cfg.maxTrkCh))));
           if (Number(maxInput.value) !== v) {
             maxInput.value = String(v);
@@ -447,6 +474,9 @@
 
     if (profile.msg && typeof profile.msg === "object") {
       for (const [key, val] of Object.entries(profile.msg)) {
+        if (val === null || val === undefined || val === "" || typeof val === "boolean" || !Number.isFinite(Number(val))) {
+          continue;
+        }
         setMsgRowUi(key, val);
       }
     }
@@ -585,6 +615,8 @@
       applyProfileToUi(parsed, file.name);
     } catch (err) {
       setHeaderStatus("Invalid JSON", "fail", err?.message || "Failed to parse profile JSON");
+    } finally {
+      if (elements.fileInput) elements.fileInput.value = "";
     }
   });
   elements.clearMarksBtn?.addEventListener("click", clearAllMarks);

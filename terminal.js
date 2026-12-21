@@ -395,10 +395,11 @@
           return `${d.navSysName} W${d.week}/${fmtNum(d.refTowMs / 1000, 1)}s leap=${d.leapSec} err=${d.timeErrNs}ns`;
         }
         if (dec.type === "NAV-TIMEUTC") {
-          const pad2 = (n) => String(n).padStart(2, "0");
-          const pad3 = (n) => String(n).padStart(3, "0");
+          const pad2 = (n) => (Number.isFinite(n) ? String(n).padStart(2, "0") : "--");
+          const pad3 = (n) => (Number.isFinite(n) ? String(n).padStart(3, "0") : "---");
+          const year = Number.isFinite(d.year) ? d.year : "----";
           const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";
-          return `${d.year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}.${pad3(d.ms)} UTC valid=0x${hexByte(d.valid)}${towPart}`;
+          return `${year}-${pad2(d.month)}-${pad2(d.day)} ${pad2(d.hour)}:${pad2(d.min)}:${pad2(d.sec)}.${pad3(d.ms)} UTC valid=0x${hexByte(d.valid)}${towPart}`;
         }
         if (dec.type === "NAV-CLOCK") {
           const towPart = Number.isFinite(d.iTOW) ? ` iTOW=${d.iTOW}ms` : "";

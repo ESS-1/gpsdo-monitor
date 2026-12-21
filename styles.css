@@ -1086,9 +1086,11 @@ button.meta-link-btn:hover:not(:disabled) {
 
 .world-map-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  min-height: 16px;
+  gap: 4px 8px;
+  min-height: 20px;
 }
 
 .world-map-caption {
@@ -1099,6 +1101,37 @@ button.meta-link-btn:hover:not(:disabled) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.world-map-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.world-map-link[hidden] {
+  display: none;
+}
+
+.world-map-link:hover {
+  border-color: var(--accent);
+  background: #f0fdfa;
+}
+
+.world-map-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .card-actions {

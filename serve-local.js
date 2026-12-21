@@ -1,8 +1,9 @@
-const http = require("http");
-const fs = require("fs");
-const path = require("path");
+import http from "http";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 
-const root = __dirname;
+const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.argv[2]) || 8183;
 
 const mimeTypes = {
@@ -27,10 +28,10 @@ const server = http.createServer((request, response) => {
     return;
   }
   const requestedPath = pathname === "/" ? "/index.html" : pathname;
-  let filePath = path.normalize(path.join(root, requestedPath));
+  const filePath = path.normalize(path.join(root, requestedPath));
   const relativePath = path.relative(root, filePath);
 
-  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+  if (relativePath === ".." || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
     response.writeHead(403);
     response.end("Forbidden");
     return;
@@ -38,8 +39,9 @@ const server = http.createServer((request, response) => {
 
   fs.readFile(filePath, (error, data) => {
     if (error) {
-      response.writeHead(error.code === "ENOENT" ? 404 : 500);
-      response.end(error.code === "ENOENT" ? "Not found" : "Server error");
+      const notFound = error.code === "ENOENT" || error.code === "EISDIR";
+      response.writeHead(notFound ? 404 : 500);
+      response.end(notFound ? "Not found" : "Server error");
       return;
     }
 

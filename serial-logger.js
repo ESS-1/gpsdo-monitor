@@ -293,7 +293,7 @@
       state.itemsWritten += payload.items;
       updateStatusDisplay();
     }).catch((err) => {
-      handleWriteError(err);
+      return handleWriteError(err);
     });
 
     return state.flushPromise;
@@ -327,26 +327,23 @@
   function formatPickerError(err) {
     if (!err) return "Unable to open file picker";
     if (err.name === "SecurityError") {
-      const originHint =
-        window.location?.protocol === "file:"
-          ? " Current origin is file://, which browsers often restrict — open via https:// or http://localhost, or adjust browser file-access settings."
-          : " Browser blocked file-system access in this context.";
-      return `${err.message || "SecurityError"}.${originHint}`;
+      return window.location?.protocol === "file:"
+        ? "Direct file saving is blocked when opened as a local file. Open the app via http://localhost or https://."
+        : "Browser blocked access to save the file in this context.";
     }
     return err.message || String(err);
   }
 
   async function startRecording() {
     if (state.recording || state.starting || state.stopping) return;
-
     if (typeof window.showSaveFilePicker !== "function") {
       const isFileProto = window.location?.protocol === "file:";
       setFeedback(
-        "API unavailable",
+        "Saving unavailable",
         "fail",
         isFileProto
-          ? "File System Access API (showSaveFilePicker) is unavailable on file:// in this browser. Open the app over https:// or http://localhost in Chrome/Edge."
-          : "File System Access API (showSaveFilePicker) is not supported in this browser. Use desktop Chrome or Edge."
+          ? "Direct file saving is unavailable when opened as a local file. Open the app via http://localhost or https://."
+          : "Direct file saving is not supported in this browser."
       );
       return;
     }

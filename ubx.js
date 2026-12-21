@@ -355,10 +355,13 @@
       if (VAL_KEYS[keyOrName]) {
         return { name: keyOrName, ...VAL_KEYS[keyOrName] };
       }
-      const parsed = Number.parseInt(keyOrName, 16);
-      if (Number.isFinite(parsed)) {
-        const meta = VAL_KEY_BY_ID.get(parsed >>> 0);
-        return meta || { name: `0x${(parsed >>> 0).toString(16).toUpperCase().padStart(8, "0")}`, id: parsed >>> 0, type: null };
+      const trimmed = keyOrName.trim();
+      if (/^(?:0x)?[0-9a-fA-F]+$/i.test(trimmed)) {
+        const parsed = Number.parseInt(trimmed, 16);
+        if (Number.isFinite(parsed)) {
+          const meta = VAL_KEY_BY_ID.get(parsed >>> 0);
+          return meta || { name: `0x${(parsed >>> 0).toString(16).toUpperCase().padStart(8, "0")}`, id: parsed >>> 0, type: null };
+        }
       }
       return null;
     }
@@ -596,7 +599,7 @@
     if (options?.isFreq) flags |= 0x08;
     if (options?.isLength !== false) flags |= 0x10;
     if (options?.alignToTow !== false) flags |= 0x20;
-    if (options?.polarity !== 0) flags |= 0x40;
+    if (Number(options?.polarity ?? 1) !== 0) flags |= 0x40;
     const grid = Math.max(0, Math.min(4, Number(options?.gridUtcGnss ?? 0)));
     flags |= (grid & 0x0f) << 7;
     const syncMode = Math.max(0, Math.min(1, Number(options?.syncMode ?? 0)));
@@ -902,7 +905,13 @@
     const t = meta.type || "";
     if (byteLen === 1) {
       if (t === "L") {
-        out[4] = value ? 1 : 0;
+        const boolVal = typeof value === "string"
+          ? (() => {
+              const s = value.trim().toLowerCase();
+              return s !== "" && s !== "0" && s !== "false";
+            })()
+          : Boolean(value);
+        out[4] = boolVal ? 1 : 0;
       } else if (t === "I1") {
         dv.setInt8(4, Math.round(Number(value)));
       } else {
@@ -926,7 +935,10 @@
       if (t === "R8") {
         dv.setFloat64(4, Number(value), true);
       } else {
-        const big = BigInt(Math.round(Number(value)));
+        const num = Number(value);
+        if (!Number.isFinite(num)) return null;
+        if (t !== "I8" && num < 0) return null;
+        const big = BigInt(Math.round(num));
         if (t === "I8") dv.setBigInt64(4, big, true);
         else dv.setBigUint64(4, big, true);
       }

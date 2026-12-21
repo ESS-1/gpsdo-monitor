@@ -249,7 +249,7 @@
           </label>
           <label class="field wide">
             <span id="terminalCommandLabel">NMEA payload</span>
-            <input id="terminalCommandInput" type="text" spellcheck="false" placeholder="Example: PCAS10,0">
+            <input id="terminalCommandInput" type="text" spellcheck="false" placeholder="e.g., PCAS10,0">
           </label>
         </div>
         <div class="send-row">
@@ -358,8 +358,8 @@
           <div class="button-row wrap-row">
             <button id="atgmReadBtn" type="button" disabled>Read settings</button>
             <button id="atgmSaveFlashBtn" class="primary" type="button" disabled>Save to Flash ($PCAS00)</button>
-            <button id="atgmLoadFlashBtn" type="button" disabled>Load Flash (CFG-CFG)</button>
-            <button id="atgmClearFlashBtn" class="danger-button" type="button" disabled>Clear Flash (CFG-CFG)</button>
+            <button id="atgmLoadFlashBtn" type="button" disabled title="Restore saved configuration from Flash (CFG-CFG)">Load Flash</button>
+            <button id="atgmClearFlashBtn" class="danger-button" type="button" disabled title="Erase saved configuration from Flash (CFG-CFG)">Clear Flash</button>
             <span class="profile-actions-sep" aria-hidden="true"></span>
             <button id="atgmExportJsonBtn" type="button">Export JSON</button>
             <button id="atgmImportJsonBtn" type="button">Import JSON</button>
@@ -406,7 +406,7 @@
         <div class="section-heading">
           <div>
             <h2>TCXO Clock &amp; 1PPS Diagnostics</h2>
-            <span class="muted">Passive stream monitor · CASIC NAV-CLOCK (01:11), TIM-TP (02:00), NAV-TIMEUTC (01:10) &amp; NAV-STATUS (01:00)</span>
+            <span class="muted">Live telemetry · CASIC NAV-CLOCK (01:11), TIM-TP (02:00), NAV-TIMEUTC (01:10) &amp; NAV-STATUS (01:00)</span>
           </div>
           <strong id="atgmTimingStreamState" class="result neutral">Idle</strong>
         </div>
@@ -501,7 +501,7 @@
         <article class="panel-card">
           <div class="section-heading">
             <h2>Binary &amp; NMEA Port (CFG-PRT)</h2>
-            <button id="atgmOpenPrtAdvBtn" class="meta-link-btn" type="button" title="Configure Port ID (0/1) and UART framing (8N1)">
+            <button id="atgmOpenPrtAdvBtn" class="meta-link-btn" type="button" title="Configure port ID and UART framing">
               <span id="atgmPortPrtMeta">Port 0 protocol mask</span>
             </button>
           </div>
@@ -926,7 +926,7 @@
               </select>
             </label>
             <button id="allystarReadBtn" type="button" disabled>Read settings</button>
-            <button id="allystarSaveNvramBtn" class="primary" type="button" disabled>Save NVRAM (CFG-CFG)</button>
+            <button id="allystarSaveNvramBtn" class="primary" type="button" disabled title="Save configuration to NVRAM (CFG-CFG)">Save NVRAM</button>
             <button id="allystarLoadNvramBtn" type="button" disabled>Load NVRAM</button>
             <button id="allystarClearNvramBtn" class="danger-button" type="button" disabled>Clear NVRAM</button>
             <span class="profile-actions-sep" aria-hidden="true"></span>
@@ -1101,7 +1101,7 @@
         <article class="panel-card">
           <div class="section-heading">
             <h2>Serial Port &amp; Protocols (CFG-PRT)</h2>
-            <button id="allystarOpenPrtAdvBtn" class="meta-link-btn" type="button" title="Configure UART framing and extended 20-byte protocol masks">
+            <button id="allystarOpenPrtAdvBtn" class="meta-link-btn" type="button" title="Configure UART framing and enabled protocols">
               <span id="allystarPortPrtMeta">Port 0 · Standard 8B</span>
             </button>
           </div>
@@ -1133,8 +1133,8 @@
               <span>CFG-PRT Frame Layout</span>
               <select id="allystarPrtVariantSelect">
                 <option value="auto" selected>Auto (match module reply)</option>
-                <option value="standard">Standard 8-byte (portID + baud)</option>
-                <option value="extended20">Extended 20-byte (mode + protocol masks)</option>
+                <option value="standard">Basic (baud rate only)</option>
+                <option value="extended20">Extended (UART framing &amp; protocols)</option>
               </select>
             </label>
           </div>
@@ -1523,12 +1523,12 @@
           <div class="prt-dialog-header">
             <div>
               <h2 id="allystarPrtAdvDialogTitle">UART Framing &amp; Protocol Mode (CFG-PRT)</h2>
-              <span id="allystarPrtAdvMeta" class="muted">Extended 20-byte ASBIN CFG-PRT (06:00)</span>
+              <span id="allystarPrtAdvMeta" class="muted">Extended UART &amp; protocol settings (CFG-PRT)</span>
             </div>
             <button id="allystarClosePrtAdvBtn" class="small-button" type="button" aria-label="Close Allystar UART framing dialog">Close</button>
           </div>
           <div class="warning-banner">
-            <strong>Warning — GPS ↔ MCU Link:</strong> Standard 8-byte Allystar <code>CFG-PRT</code> sets baud rate only. Extended 20-byte mode also rewrites UART framing (default <code>8N1 · 0x08C0</code>) and in/out protocol masks.
+            <strong>Warning — GPS ↔ MCU Link:</strong> Basic mode changes baud rate only. Extended mode also rewrites UART framing (default <code>8N1</code>) and enabled input/output protocols.
           </div>
           <div class="navx-form-grid">
             <label class="field">
@@ -1561,7 +1561,7 @@
               <div id="allystarPrtAdvModePreview" class="prt-mode-readout">8N1 · 0x08C0</div>
             </div>
           </div>
-          <span id="allystarPrtAdvCachedInfo" class="summary-subtext">Applies Port ID, baud rate &amp; protocol masks from CFG-PRT card in 20-byte mode.</span>
+          <span id="allystarPrtAdvCachedInfo" class="summary-subtext">Applies port ID, baud rate, framing, and enabled protocols from the CFG-PRT card.</span>
           <div class="card-actions">
             <button id="allystarApplyPrtAdvBtn" class="primary" type="button" disabled>Apply 20B CFG-PRT</button>
             <button id="allystarResetPrtAdvDefaultBtn" type="button">Reset to 8N1 (0x08C0)</button>
@@ -1608,13 +1608,13 @@
                   <option value="1">RAM only (volatile)</option>
                 </select>
               </label>
-              <button id="ubloxValdelBtn" class="danger-button small-button" type="button" disabled title="Delete saved configuration keys from BBR/Flash (CFG-VALDEL)">VALDEL BBR/Flash</button>
+              <button id="ubloxValdelBtn" class="danger-button small-button" type="button" disabled title="Delete saved configuration keys from BBR and Flash">Delete Saved Keys</button>
             </span>
             <button id="ubloxReadBtn" type="button" disabled>Read settings</button>
-            <button id="ubloxSaveBbrBtn" class="primary small-button" type="button" disabled title="Save config to Battery-Backed RAM / NVRAM (CFG-CFG deviceMask=0x01)">Save BBR</button>
-            <button id="ubloxSaveEepromBtn" class="primary small-button" type="button" disabled title="Save config to external I2C EEPROM, e.g. NEO-6M (CFG-CFG deviceMask=0x04)">Save EEPROM</button>
-            <button id="ubloxSaveFlashBtn" class="primary small-button" type="button" disabled title="Save config to internal Flash (CFG-CFG deviceMask=0x02)">Save Flash</button>
-            <button id="ubloxLoadCfgBtn" type="button" disabled>Load (CFG-CFG)</button>
+            <button id="ubloxSaveBbrBtn" class="primary small-button" type="button" disabled title="Save configuration to Battery-Backed RAM (NVRAM)">Save BBR</button>
+            <button id="ubloxSaveEepromBtn" class="primary small-button" type="button" disabled title="Save configuration to external I2C EEPROM (e.g., NEO-6M)">Save EEPROM</button>
+            <button id="ubloxSaveFlashBtn" class="primary small-button" type="button" disabled title="Save configuration to internal Flash">Save Flash</button>
+            <button id="ubloxLoadCfgBtn" type="button" disabled title="Restore saved configuration from module memory (CFG-CFG)">Load Saved</button>
             <button id="ubloxClearCfgBtn" class="danger-button" type="button" disabled>Revert Defaults</button>
             <span class="profile-actions-sep" aria-hidden="true"></span>
             <button id="ubloxExportJsonBtn" type="button">Export JSON</button>
@@ -2294,7 +2294,7 @@
           </label>
           <label class="field">
             <span>Sig Atten Comp (FW≥3.01)</span>
-            <input id="ubloxNavx5SigAtten" type="number" min="0" max="255" value="0" title="0=disabled, 1..63=max dBHz, 255=auto">
+            <input id="ubloxNavx5SigAtten" type="number" min="0" max="255" value="0" title="0: disabled · 1–63: max C/N0 (dBHz) · 255: auto">
           </label>
         </div>
         <div class="ubx-ant-flags">
@@ -2475,7 +2475,7 @@
         <div class="section-heading">
           <div>
             <h2>Position &amp; Velocity</h2>
-            <span class="muted">Passive stream monitor · NMEA &amp; binary navigation telemetry</span>
+            <span class="muted">Live telemetry · NMEA &amp; binary navigation data</span>
           </div>
           <strong id="navStreamState" class="result neutral">Idle</strong>
         </div>
@@ -2517,6 +2517,23 @@
             <svg id="navWorldMap" viewBox="0 0 360 180" role="img" aria-label="World map with GNSS fix marker"></svg>
             <div class="world-map-footer">
               <span id="navMapCaption" class="world-map-caption">Waiting for fix</span>
+              <a
+                id="navOpenGoogleMapsLink"
+                class="world-map-link"
+                href="https://www.google.com/maps"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open coordinates in Google Maps (new tab)"
+                title="Open coordinates in Google Maps (new tab)"
+                hidden
+              >
+                <span>Google Maps</span>
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 2H2.5A1.5 1.5 0 0 0 1 3.5v6A1.5 1.5 0 0 0 2.5 11h6A1.5 1.5 0 0 0 10 9.5V7"/>
+                  <path d="M7 1h4v4"/>
+                  <path d="M11 1 5.5 6.5"/>
+                </svg>
+              </a>
             </div>
           </div>
         </div>

@@ -469,6 +469,51 @@
     };
   }
 
+  const MIN_RECOMMENDED_MODULE_BAUD = 57600;
+
+  function renderLowBaudWarning({
+    bannerEl,
+    hintEl,
+    activeBaud,
+    selectedBaud,
+    showSelectedHint,
+    protocolLabel
+  }) {
+    const activeNum = Number(activeBaud);
+    const active = Number.isFinite(activeNum) && activeNum > 0 ? activeNum : null;
+    const selectedNum = Number(selectedBaud);
+    const selected = Number.isFinite(selectedNum) && selectedNum > 0 ? selectedNum : 0;
+    const activeLow = active !== null && active < MIN_RECOMMENDED_MODULE_BAUD;
+    const selectedLow = selected > 0 && selected < MIN_RECOMMENDED_MODULE_BAUD;
+    const trafficLabel = protocolLabel ? `NMEA + ${protocolLabel}` : "NMEA + binary";
+
+    if (bannerEl) {
+      if (activeLow) {
+        bannerEl.textContent =
+          `Low module baud rate (${active} bps): speeds below ${MIN_RECOMMENDED_MODULE_BAUD} bps can cause packet drops and checksum errors under full ${trafficLabel} traffic. Increasing module UART baud to at least ${MIN_RECOMMENDED_MODULE_BAUD} bps is recommended.`;
+        bannerEl.hidden = false;
+      } else {
+        bannerEl.textContent = "";
+        bannerEl.hidden = true;
+      }
+    }
+
+    if (hintEl) {
+      if (activeLow) {
+        hintEl.textContent =
+          `Active module baud (${active} bps) is below ${MIN_RECOMMENDED_MODULE_BAUD} bps — at least ${MIN_RECOMMENDED_MODULE_BAUD} bps recommended to avoid frame errors.`;
+        hintEl.hidden = false;
+      } else if (showSelectedHint && selectedLow) {
+        hintEl.textContent =
+          `Selected ${selected} bps is below ${MIN_RECOMMENDED_MODULE_BAUD} bps — at least ${MIN_RECOMMENDED_MODULE_BAUD} bps recommended to avoid frame errors.`;
+        hintEl.hidden = false;
+      } else {
+        hintEl.textContent = "";
+        hintEl.hidden = true;
+      }
+    }
+  }
+
   global.GpsdoStream = {
     CASIC_SYNC_1,
     CASIC_SYNC_2,
@@ -476,6 +521,7 @@
     UBX_SYNC_2,
     ASBIN_SYNC_1,
     ASBIN_SYNC_2,
+    MIN_RECOMMENDED_MODULE_BAUD,
     hexByte,
     hexWord32,
     nmeaChecksum,
@@ -487,6 +533,7 @@
     buildAsbinPacket,
     buildUbxPacket,
     formatHexBytes,
-    createStreamParser
+    createStreamParser,
+    renderLowBaudWarning
   };
 })(window);

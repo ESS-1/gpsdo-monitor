@@ -330,11 +330,17 @@
     const dv = viewOf(p);
     const periodUs = Math.max(1000, Math.round(Number(options?.periodUs ?? 1000000))) >>> 0;
     const offsetNs = Math.round(Number(options?.offsetNs ?? 0)) | 0;
-    let duty1e6 = options?.duty1e6;
+    const parseFiniteNum = (v) => {
+      if (v === null || v === undefined || v === "" || typeof v === "boolean") return NaN;
+      if (typeof v === "string" && v.trim() === "") return NaN;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : NaN;
+    };
+    let duty1e6 = parseFiniteNum(options?.duty1e6);
     if (!Number.isFinite(duty1e6)) {
-      const widthUsInput = options?.widthUs ?? options?.lengthUs;
+      const widthUsInput = parseFiniteNum(options?.widthUs ?? options?.lengthUs);
       if (Number.isFinite(widthUsInput) && periodUs > 0) {
-        duty1e6 = Math.round((Number(widthUsInput) / periodUs) * 1e6);
+        duty1e6 = Math.round((widthUsInput / periodUs) * 1e6);
       } else {
         duty1e6 = 100000;
       }

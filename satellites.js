@@ -54,6 +54,7 @@
     posDopDetail: document.getElementById("navPosDopDetail"),
     worldMap: document.getElementById("navWorldMap"),
     worldMapCaption: document.getElementById("navMapCaption"),
+    openGoogleMapsLink: document.getElementById("navOpenGoogleMapsLink"),
     navigationTab: document.getElementById("navigationTab")
   };
 
@@ -131,11 +132,11 @@
 
   function formatDms(deg, posHemi, negHemi) {
     const hemi = deg >= 0 ? posHemi : negHemi;
-    const abs = Math.abs(deg);
-    const d = Math.floor(abs);
-    const minFloat = (abs - d) * 60;
-    const m = Math.floor(minFloat);
-    const s = (minFloat - m) * 60;
+    const totalTenths = Math.round(Math.abs(deg) * 36000);
+    const d = Math.floor(totalTenths / 36000);
+    const rem = totalTenths % 36000;
+    const m = Math.floor(rem / 600);
+    const s = (rem % 600) / 10;
     return `${d}°${String(m).padStart(2, "0")}'${s.toFixed(1).padStart(4, "0")}"${hemi}`;
   }
 
@@ -425,6 +426,25 @@
     state.worldMapOverlayGroup = overlay;
   }
 
+  function buildGoogleMapsUrl(lat, lon) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  }
+
+  function updateGoogleMapsLink(lat, lon, statusNote) {
+    const link = elements.openGoogleMapsLink;
+    if (!link) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      link.hidden = true;
+      link.removeAttribute("href");
+      return;
+    }
+    const url = buildGoogleMapsUrl(lat, lon);
+    link.href = url;
+    link.hidden = false;
+    const stateLabel = statusNote ? statusNote.replace(/^\s*·\s*/, "").trim() : "";
+    link.title = `Open ${lat.toFixed(6)}, ${lon.toFixed(6)} in Google Maps (new tab)${stateLabel ? ` — ${stateLabel}` : ""}`;
+  }
+
   function renderWorldMap(fix, navStatus) {
     if (!state.worldMapOverlayGroup) return;
     state.worldMapOverlayGroup.textContent = "";
@@ -435,6 +455,7 @@
           ? "No fix"
           : "Waiting for fix";
       }
+      updateGoogleMapsLink(null, null);
       return;
     }
 
@@ -501,6 +522,7 @@
     if (elements.worldMapCaption) {
       elements.worldMapCaption.textContent = `${latText}, ${lonText}${statusNote}`;
     }
+    updateGoogleMapsLink(lat, lon, statusNote);
   }
 
   function initSkyPlot() {
@@ -944,7 +966,7 @@
       const tdPrn = document.createElement("td");
       tdPrn.textContent = String(sat.svid);
       if (Number.isFinite(sat.svidRaw) && sat.svidRaw !== sat.svid) {
-        tdPrn.title = `Raw SVID ${sat.svidRaw}`;
+        tdPrn.title = `Original satellite ID: ${sat.svidRaw}`;
       }
       tr.appendChild(tdPrn);
 

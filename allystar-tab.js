@@ -256,12 +256,16 @@
   }
 
   function clampInt(val, min, max, fallback) {
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return fallback;
+    if (typeof val === "string" && val.trim() === "") return fallback;
     const n = Math.round(Number(val));
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
   }
 
   function clampNum(val, min, max, fallback) {
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return fallback;
+    if (typeof val === "string" && val.trim() === "") return fallback;
     const n = Number(val);
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
@@ -806,35 +810,14 @@
   }
 
   function updateBaudWarning() {
-    const activeBaud = state.cfgPrt && Number(state.cfgPrt.baudRate) > 0
-      ? Number(state.cfgPrt.baudRate)
-      : null;
-    const selectedBaud = Number(elements.prtBaudSelect?.value) || 0;
-    const activeLow = activeBaud !== null && activeBaud < 57600;
-    const selectedLow = selectedBaud > 0 && selectedBaud < 57600;
-
-    if (elements.baudWarning) {
-      if (activeLow) {
-        elements.baudWarning.textContent =
-          `Low module baud rate (${activeBaud} bps): under combined NMEA + ASBIN binary output, speeds below 57600 bps can drop frames. 115200 bps is standard for Allystar modules.`;
-        elements.baudWarning.hidden = false;
-      } else {
-        elements.baudWarning.textContent = "";
-        elements.baudWarning.hidden = true;
-      }
-    }
-    if (elements.portBaudHint) {
-      if (activeLow) {
-        elements.portBaudHint.textContent = `Active baud (${activeBaud} bps) is below 57600 bps — 115200 bps recommended.`;
-        elements.portBaudHint.hidden = false;
-      } else if ((state.cfgPrt || state.baudSelectTouched) && selectedLow) {
-        elements.portBaudHint.textContent = `Selected ${selectedBaud} bps may throttle high-rate ASBIN + NMEA traffic.`;
-        elements.portBaudHint.hidden = false;
-      } else {
-        elements.portBaudHint.textContent = "";
-        elements.portBaudHint.hidden = true;
-      }
-    }
+    S.renderLowBaudWarning({
+      bannerEl: elements.baudWarning,
+      hintEl: elements.portBaudHint,
+      activeBaud: state.cfgPrt ? state.cfgPrt.baudRate : null,
+      selectedBaud: elements.prtBaudSelect?.value,
+      showSelectedHint: Boolean(state.cfgPrt || state.baudSelectTouched),
+      protocolLabel: "ASBIN"
+    });
   }
 
   function resolveEffectivePpsVariant() {
@@ -1305,12 +1288,12 @@
             ? "; Survey-in & Fixed Position require Allystar Timing firmware"
             : "";
           op.setStatus(
-            "Not supported (no reply)",
+            "Not supported",
             "warn",
-            `${label} (${code}) got no ACK/NAK while ASBIN is active — absent in this firmware${timingNote}`
+            `${label} is not supported by this firmware${timingNote}`
           );
         } else {
-          op.setStatus("Sent (no ACK)", "warn", `${label} transmitted; no ACK-ACK within timeout`);
+          op.setStatus("No response", "warn", `${label} sent — no response from module`);
         }
         return false;
       }
@@ -1361,24 +1344,24 @@
     state.readingSettings = false;
     const op = beginOperation("header");
     try {
-      op.setStatus(`${name}...`, "neutral", "Sending CFG-CFG (06:09)...");
+      op.setStatus(`${name}...`, "neutral", "Sending command...");
       const pkt = A.encodeCfgCfg(action, A.CFG_CFG_DEFAULT_MASK);
       const res = await sendAsbinSetWaitAck(pkt, A.CLASS_CFG, 0x09, `CFG-CFG ${name}`, 3500);
       if (!op.isCurrent()) return;
       if (res.acked === true) {
         if (action === A.CFG_CFG_ACTION.LOAD) {
-          op.setStatus("NVRAM loaded", "pass", "CFG-CFG Load (06:09) ACK — reading restored settings");
+          op.setStatus("NVRAM loaded", "pass", "Saved configuration restored — reading settings");
           op.finish();
           await readAllSettings();
           return;
         }
-        op.setStatus(`${name} OK`, "pass", `CFG-CFG ${name} (mask 0x2F) ACK-ACK`);
+        op.setStatus(`${name} OK`, "pass", `${name} confirmed by module`);
       } else if (res.acked === false) {
-        op.setStatus("NAK", "fail", `CFG-CFG ${name} rejected by module`);
+        op.setStatus("Rejected", "fail", `${name} rejected by module`);
       } else if (res.status === "tx_error") {
-        op.setStatus("TX failed", "fail", res.error || "Write error");
+        op.setStatus("Send failed", "fail", res.error || "Write error");
       } else {
-        op.setStatus("Sent (no ACK)", "warn", `CFG-CFG ${name} sent`);
+        op.setStatus("No response", "warn", `${name} sent — no response from module`);
       }
     } finally {
       op.finish();
@@ -2439,12 +2422,12 @@
         }
         if (lenHint === 6 && !state.cfgRate) {
           op.setStatus(
-            "No ACK (unsupported?)",
+            "Not supported",
             "warn",
-            "CFG-RATE (06:04) got no reply for 6B or 2B — this firmware may lock rate at 1 Hz"
+            "Rate configuration is not supported — module may be locked to 1 Hz"
           );
         } else {
-          op.setStatus("Sent (no ACK)", "warn", "CFG-RATE transmitted; no ACK-ACK within timeout");
+          op.setStatus("No response", "warn", "Rate command sent — no response from module");
         }
         return;
       }
@@ -2617,16 +2600,16 @@
         op.setStatus("CFG-INF read", "pass", `Protocol ${proto} info mask loaded`);
       } else if (res.acked === false) {
         state.unsupportedCfg.add("06:02");
-        op.setStatus("NAK", "warn", "Module returned ACK-NAK for CFG-INF (06:02)");
+        op.setStatus("Rejected", "warn", "Rejected by module");
       } else if (hasActiveAsbinLink()) {
         state.noReplyCfg.add("06:02");
         op.setStatus(
-          "Not supported (no reply)",
+          "Not supported",
           "warn",
-          "CFG-INF (06:02) got no reply while ASBIN is active (MON-VER works; CFG-INF absent in this firmware)"
+          "Info message routing is not supported by this firmware"
         );
       } else {
-        op.setStatus("No reply", "warn", "No CFG-INF reply");
+        op.setStatus("No response", "warn", "No response from module");
       }
     } finally {
       op.finish();

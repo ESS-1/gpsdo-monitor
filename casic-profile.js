@@ -239,8 +239,14 @@
   }
 
   function applySelectIntField(cardKey, controlId, rawValue, min, max, suffixLabel) {
+    if (rawValue === null || rawValue === undefined || rawValue === "" || typeof rawValue === "boolean") {
+      return false;
+    }
+    if (typeof rawValue === "string" && rawValue.trim() === "") {
+      return false;
+    }
     const n = Math.round(Number(rawValue));
-    if (rawValue === null || rawValue === undefined || rawValue === "" || !Number.isFinite(n)) {
+    if (!Number.isFinite(n)) {
       return false;
     }
     const clamped = Math.max(min, Math.min(max, n));
@@ -272,8 +278,14 @@
   }
 
   function applyNumericField(cardKey, controlId, rawValue, min, max, isInt) {
+    if (rawValue === null || rawValue === undefined || rawValue === "" || typeof rawValue === "boolean") {
+      return false;
+    }
+    if (typeof rawValue === "string" && rawValue.trim() === "") {
+      return false;
+    }
     const parsed = isInt ? Math.round(Number(rawValue)) : Number(rawValue);
-    if (rawValue === null || rawValue === undefined || rawValue === "" || !Number.isFinite(parsed)) {
+    if (!Number.isFinite(parsed)) {
       return false;
     }
     const clamped = Math.max(min, Math.min(max, parsed));
@@ -398,12 +410,22 @@
 
     if (profile.msg && typeof profile.msg === "object") {
       for (const [key, rawRate] of Object.entries(profile.msg)) {
-        if (rawRate === null || rawRate === undefined || !Number.isFinite(Number(rawRate))) continue;
+        if (
+          rawRate === null ||
+          rawRate === undefined ||
+          rawRate === "" ||
+          typeof rawRate === "boolean" ||
+          (typeof rawRate === "string" && rawRate.trim() === "") ||
+          !Number.isFinite(Number(rawRate))
+        ) {
+          continue;
+        }
         const rate = Math.max(0, Math.min(255, Math.round(Number(rawRate))));
         setMsgRowUi(key, rate);
         const nmeaName = nmeaMap[key];
         if (nmeaName && !(profile.nmea && typeof profile.nmea[nmeaName] === "boolean")) {
-          const nmeaCb = document.querySelector(`[data-nmea-msg="${nmeaName}"]`);
+          const nmeaCb = Array.from(document.querySelectorAll("[data-nmea-msg]"))
+            .find((el) => el.dataset.nmeaMsg === nmeaName);
           if (nmeaCb) {
             const prev = Boolean(nmeaCb.checked);
             const next = rate > 0;

@@ -1116,72 +1116,87 @@ async function readSerialLoop() {
   } catch (error) {
     if (state.serialActive) {
       setInputStatus("Serial read error", "");
-      window.terminalSetConnectionStatus?.(false, "Read error", "");
-      window.onGpsdoConnectionChange?.(false, "Read error");
-      window.onAllystarConnectionChange?.(false, "Read error");
-      window.onUbloxConnectionChange?.(false, "Read error");
-      window.satellitesOnConnectionChange?.(false);
+      await closeSerial("Read error");
+      return;
     }
   } finally {
     await closeSerial();
   }
 }
 
-async function closeSerial() {
-  const reader = state.serialReader;
-  const writer = state.serialWriter;
-  const port = state.serialPort;
-  state.serialActive = false;
-  state.serialConnecting = false;
-  state.serialReader = null;
-  state.serialWriter = null;
-  state.serialPort = null;
+let serialClosePromise = null;
 
-  if (reader !== null) {
-    try {
-      await reader.cancel();
-    } catch (error) {
-      // The reader may already be closed by the stream.
-    }
-    try {
-      reader.releaseLock();
-    } catch (error) {
-      // Some browsers release the lock during cancel.
-    }
-  }
-  if (writer !== null) {
-    try {
-      writer.releaseLock();
-    } catch (error) {
-      // The writer may already be released.
-    }
-  }
-  if (port !== null) {
-    try {
-      await port.close();
-    } catch (error) {
-      // The port may already be closed after an unplug or read error.
-    }
+async function closeSerial(reason) {
+  if (serialClosePromise) {
+    return serialClosePromise;
   }
 
-  elements.connectBtn.disabled = false;
-  elements.disconnectBtn.disabled = true;
-  if (elements.inputStatus.textContent.startsWith("Connected")) {
-    setInputStatus("Disconnected", "");
-  } else if (elements.inputPortInfo) {
-    elements.inputPortInfo.textContent = "";
-    elements.inputPortInfo.hidden = true;
-  }
-  window.terminalSetConnectionStatus?.(false, "Disconnected", "");
-  window.onGpsdoConnectionChange?.(false, "Disconnected");
-  window.onAllystarConnectionChange?.(false, "Disconnected");
-  window.onUbloxConnectionChange?.(false, "Disconnected");
-  window.satellitesOnConnectionChange?.(false);
-  render();
+  const label = typeof reason === "string" && reason ? reason : "Disconnected";
+
+  serialClosePromise = (async () => {
+    const reader = state.serialReader;
+    const writer = state.serialWriter;
+    const port = state.serialPort;
+    state.serialActive = false;
+    state.serialConnecting = false;
+    state.serialReader = null;
+    state.serialWriter = null;
+    state.serialPort = null;
+
+    if (reader !== null) {
+      try {
+        await reader.cancel();
+      } catch (error) {
+        // The reader may already be closed by the stream.
+      }
+      try {
+        reader.releaseLock();
+      } catch (error) {
+        // Some browsers release the lock during cancel.
+      }
+    }
+    if (writer !== null) {
+      try {
+        writer.releaseLock();
+      } catch (error) {
+        // The writer may already be released.
+      }
+    }
+    if (port !== null) {
+      try {
+        await port.close();
+      } catch (error) {
+        // The port may already be closed after an unplug or read error.
+      }
+    }
+
+    elements.connectBtn.disabled = false;
+    elements.disconnectBtn.disabled = true;
+    if (elements.inputStatus.textContent.startsWith("Connected")) {
+      setInputStatus(label, "");
+    } else if (elements.inputPortInfo) {
+      elements.inputPortInfo.textContent = "";
+      elements.inputPortInfo.hidden = true;
+    }
+    window.terminalSetConnectionStatus?.(false, label, "");
+    window.onGpsdoConnectionChange?.(false, label);
+    window.onAllystarConnectionChange?.(false, label);
+    window.onUbloxConnectionChange?.(false, label);
+    window.satellitesOnConnectionChange?.(false);
+    render();
+  })().finally(() => {
+    serialClosePromise = null;
+  });
+
+  return serialClosePromise;
 }
 
 window.gpsdoSerialIsConnected = function gpsdoSerialIsConnected() {
   return state.serialActive && state.serialWriter !== null;
+};
+
+window.gpsdoSerialGetBaudRate = function gpsdoSerialGetBaudRate() {
+  return state.serialActive ? (Number(state.baudRate) || 0) : 0;
 };
 
 window.gpsdoSerialWrite = async function gpsdoSerialWrite(text) {

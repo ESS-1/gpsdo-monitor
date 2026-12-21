@@ -311,9 +311,15 @@
       dv.setUint8(10, Number(opts.iniFix3D) ? 1 : 0);
       mask |= 0x0020;
     }
-    if (opts.minElev !== undefined) {
-      dv.setInt8(11, Math.max(-90, Math.min(90, Number(opts.minElev))));
-      mask |= 0x0040;
+    if (opts.minElev !== undefined && opts.minElev !== null && typeof opts.minElev !== "boolean") {
+      const rawElev = typeof opts.minElev === "string" ? opts.minElev.trim() : opts.minElev;
+      if (rawElev !== "") {
+        const elevVal = Number(rawElev);
+        if (Number.isFinite(elevVal)) {
+          dv.setInt8(11, Math.max(-90, Math.min(90, Math.round(elevVal))));
+          mask |= 0x0040;
+        }
+      }
     }
     if (opts.drLimit !== undefined) {
       dv.setUint8(12, Number(opts.drLimit) & 0xff);

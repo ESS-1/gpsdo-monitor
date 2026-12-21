@@ -143,7 +143,7 @@
       }
     });
     const hexRaw = String(byId("allystarNavsatMaskHex")?.value || "").trim();
-    const parsedHex = hexRaw ? parseInt(hexRaw, 16) : 0;
+    const parsedHex = /^(?:0x)?[0-9a-fA-F]+$/i.test(hexRaw) ? parseInt(hexRaw, 16) : 0;
     const extraBits = Number.isFinite(parsedHex) ? ((parsedHex >>> 0) & (~knownMask >>> 0)) >>> 0 : 0;
     return (cbMask | extraBits) >>> 0;
   }
@@ -272,8 +272,10 @@
   }
 
   function applySelectInt(cardKey, id, rawVal, min, max, suffix) {
+    if (rawVal === null || rawVal === undefined || rawVal === "" || typeof rawVal === "boolean") return false;
+    if (typeof rawVal === "string" && rawVal.trim() === "") return false;
     const n = Math.round(Number(rawVal));
-    if (rawVal === null || rawVal === undefined || rawVal === "" || !Number.isFinite(n)) return false;
+    if (!Number.isFinite(n)) return false;
     const clamped = Math.max(min, Math.min(max, n));
     const el = byId(id);
     if (!el) return false;
@@ -303,8 +305,10 @@
   }
 
   function applyNum(cardKey, id, rawVal, min, max, isInt) {
+    if (rawVal === null || rawVal === undefined || rawVal === "" || typeof rawVal === "boolean") return false;
+    if (typeof rawVal === "string" && rawVal.trim() === "") return false;
     const parsed = isInt ? Math.round(Number(rawVal)) : Number(rawVal);
-    if (rawVal === null || rawVal === undefined || rawVal === "" || !Number.isFinite(parsed)) return false;
+    if (!Number.isFinite(parsed)) return false;
     const clamped = Math.max(min, Math.min(max, parsed));
     const el = byId(id);
     if (!el) return false;
@@ -386,9 +390,10 @@
     if (profile.navsat && typeof profile.navsat === "object") {
       let mask = profile.navsat.enableMask;
       if (mask === undefined && typeof profile.navsat.enableMaskHex === "string") {
-        mask = parseInt(profile.navsat.enableMaskHex, 16);
+        const hexStr = profile.navsat.enableMaskHex.trim();
+        mask = /^(?:0x)?[0-9a-fA-F]+$/i.test(hexStr) ? parseInt(hexStr, 16) : NaN;
       }
-      if (Number.isFinite(Number(mask))) {
+      if (mask !== null && mask !== undefined && mask !== "" && typeof mask !== "boolean" && Number.isFinite(Number(mask))) {
         const nextMask = Number(mask) >>> 0;
         const prevMask = readNavsatMask();
         const hexInput = byId("allystarNavsatMaskHex");
@@ -430,7 +435,16 @@
 
     if (profile.msg && typeof profile.msg === "object") {
       for (const [k, v] of Object.entries(profile.msg)) {
-        if (v === null || v === undefined || !Number.isFinite(Number(v))) continue;
+        if (
+          v === null ||
+          v === undefined ||
+          v === "" ||
+          typeof v === "boolean" ||
+          (typeof v === "string" && v.trim() === "") ||
+          !Number.isFinite(Number(v))
+        ) {
+          continue;
+        }
         setMsgRowUi(k, Number(v));
       }
     }
@@ -463,7 +477,13 @@
 
     if (profile.nmea && typeof profile.nmea === "object") {
       const verRaw = profile.nmea.version;
-      const verNorm = window.AllystarProtocol?.cfgNmeaByteToNmeaver && verRaw !== null && verRaw !== undefined
+      const verValid =
+        verRaw !== null &&
+        verRaw !== undefined &&
+        verRaw !== "" &&
+        typeof verRaw !== "boolean" &&
+        !(typeof verRaw === "string" && verRaw.trim() === "");
+      const verNorm = window.AllystarProtocol?.cfgNmeaByteToNmeaver && verValid
         ? window.AllystarProtocol.cfgNmeaByteToNmeaver(verRaw)
         : verRaw;
       applySelectInt("env", "allystarNmeaVerSelect", verNorm, 0, 255, "Ver");

@@ -252,38 +252,14 @@
   }
 
   function updateBaudWarning() {
-    const activeBaud = state.cfgPrt && Number(state.cfgPrt.baudRate) > 0
-      ? Number(state.cfgPrt.baudRate)
-      : null;
-    const selectedBaud = Number(elements.portBaudSelect.value) || 0;
-    const activeLow = activeBaud !== null && activeBaud < 57600;
-    const selectedLow = selectedBaud > 0 && selectedBaud < 57600;
-
-    if (elements.baudWarning) {
-      if (activeLow) {
-        elements.baudWarning.textContent =
-          `Low module baud rate (${activeBaud} bps): speeds below 57600 bps can cause packet drops and checksum errors under full NMEA + CASIC traffic. Increasing module UART baud to 57600 or 115200 bps in CFG-PRT is recommended.`;
-        elements.baudWarning.hidden = false;
-      } else {
-        elements.baudWarning.textContent = "";
-        elements.baudWarning.hidden = true;
-      }
-    }
-
-    if (elements.portBaudHint) {
-      if (activeLow) {
-        elements.portBaudHint.textContent =
-          `Active module baud (${activeBaud} bps) is below 57600 bps — 57600 or 115200 bps recommended to avoid frame errors.`;
-        elements.portBaudHint.hidden = false;
-      } else if ((state.cfgPrt || state.baudSelectTouched) && selectedLow) {
-        elements.portBaudHint.textContent =
-          `Selected ${selectedBaud} bps is below 57600 bps — 57600 or 115200 bps recommended to avoid frame errors.`;
-        elements.portBaudHint.hidden = false;
-      } else {
-        elements.portBaudHint.textContent = "";
-        elements.portBaudHint.hidden = true;
-      }
-    }
+    S.renderLowBaudWarning({
+      bannerEl: elements.baudWarning,
+      hintEl: elements.portBaudHint,
+      activeBaud: state.cfgPrt ? state.cfgPrt.baudRate : null,
+      selectedBaud: elements.portBaudSelect?.value,
+      showSelectedHint: Boolean(state.cfgPrt || state.baudSelectTouched),
+      protocolLabel: "CASIC"
+    });
   }
 
   function setMsgRowRate(key, rateValue) {
@@ -1056,14 +1032,14 @@
       if (state.cfgPrt.textOut) modes.push("NMEA");
       if (state.cfgPrt.binOut) modes.push("Binary");
       elements.protoSummary.textContent = modes.length > 0 ? modes.join(" + ") : "Outputs off";
-      const lowBaud = state.cfgPrt.baudRate > 0 && state.cfgPrt.baudRate < 57600;
+      const lowBaud = state.cfgPrt.baudRate > 0 && state.cfgPrt.baudRate < S.MIN_RECOMMENDED_MODULE_BAUD;
       const uartText = state.cfgPrt.uartMode || C.decodeUartMode?.(state.cfgPrt.mode)?.label || "";
       const uartSeg = uartText ? ` ${uartText}` : "";
       const modeHex = Number.isFinite(state.cfgPrt.mode)
         ? `0x${(state.cfgPrt.mode >>> 0).toString(16).toUpperCase().padStart(4, "0")}`
         : "";
       elements.portBaud.textContent =
-        `Port ${state.cfgPrt.portId} · ${state.cfgPrt.baudRate} bps${uartSeg} · mask 0x${S.hexByte(state.cfgPrt.protoMask)}${lowBaud ? " (low — recommend ≥57600)" : ""}`;
+        `Port ${state.cfgPrt.portId} · ${state.cfgPrt.baudRate} bps${uartSeg} · mask 0x${S.hexByte(state.cfgPrt.protoMask)}${lowBaud ? ` (low — recommend ≥${S.MIN_RECOMMENDED_MODULE_BAUD})` : ""}`;
       elements.portBaud.className = lowBaud ? "summary-subtext tone-warn" : "summary-subtext";
       if (elements.portPrtMeta) {
         const otherPorts = Object.values(state.cfgPrts)
@@ -1142,11 +1118,11 @@
     const stats = window.gpsdoGetStats?.();
     const casicValid = stats?.casicValid || 0;
 
-    if (clock.hasData && clock.clkDriftPpm !== null) {
+    if (clock.hasData && Number.isFinite(clock.clkDriftPpm)) {
       const sign = clock.clkDriftPpm > 0 ? "+" : "";
       elements.clkDriftValue.textContent = `${sign}${clock.clkDriftPpm.toFixed(3)} ppm`;
-      const ppbText = `${sign}${clock.clkDriftPpb.toFixed(1)} ppb`;
-      const msText = `${clock.freqBiasMs.toFixed(1)} m/s`;
+      const ppbText = Number.isFinite(clock.clkDriftPpb) ? `${sign}${clock.clkDriftPpb.toFixed(1)} ppb` : "--";
+      const msText = Number.isFinite(clock.freqBiasMs) ? `${clock.freqBiasMs.toFixed(1)} m/s` : "--";
       elements.clkDriftDetail.textContent = `${ppbText} (${msText})${clockActive ? "" : " · stale"}`;
     } else {
       elements.clkDriftValue.textContent = "--";
@@ -1379,7 +1355,7 @@
     }
     state.clearFlashArmed = false;
     if (elements.clearFlashBtn) {
-      elements.clearFlashBtn.textContent = "Clear Flash (CFG-CFG)";
+      elements.clearFlashBtn.textContent = "Clear Flash";
     }
   }
 
@@ -1437,16 +1413,16 @@
       if (!op.isCurrent()) return;
 
       if (res.status === "tx_error") {
-        op.setStatus("Saved ($PCAS00 only)", "warn", `$PCAS00 sent · CFG-CFG TX failed: ${res.error}`);
+        op.setStatus("Send failed", "warn", `Saved via $PCAS00 · Flash confirmation failed to send: ${res.error}`);
       } else if (res.acked === true) {
-        op.setStatus("Saved to Flash", "pass", "$PCAS00 + CFG-CFG (06:05) ACK");
+        op.setStatus("Saved to Flash", "pass", "Configuration saved to Flash");
       } else if (res.acked === false) {
-        op.setStatus("Saved ($PCAS00 only)", "warn", "$PCAS00 sent · CFG-CFG (06:05) returned NAK");
+        op.setStatus("Saved (partial)", "warn", "Save command sent, but Flash save was rejected by module");
       } else {
-        op.setStatus("Saved ($PCAS00)", "warn", "$PCAS00 sent · CFG-CFG (06:05) ACK timeout");
+        op.setStatus("No response", "warn", "Save command sent, but no confirmation from module");
       }
     } catch (error) {
-      op.setStatus("TX failed", "fail", error.message || "Write error");
+      op.setStatus("Send failed", "fail", error.message || "Write error");
     } finally {
       op.finish();
     }
@@ -1459,7 +1435,7 @@
       const op = beginOperation("header");
       state.readingSettings = false;
       try {
-        op.setStatus("Loading Flash...", "neutral", "Sending CFG-CFG Load (06:05)");
+        op.setStatus("Loading Flash...", "neutral", "Restoring saved configuration from Flash...");
         const res = await sendCasicSetWaitAck(
           C.encodeCfgCfg(C.CFG_CFG_MODE.LOAD, 0xffff),
           C.CLASS_CFG,
@@ -1470,25 +1446,25 @@
         if (!op.isCurrent()) return;
 
         if (res.status === "tx_error") {
-          op.setStatus("TX failed", "fail", res.error || "Write error");
+          op.setStatus("Send failed", "fail", res.error || "Write error");
         } else if (res.acked === true) {
-          op.setStatus("Flash loaded", "pass", "CFG-CFG Load (06:05) ACK — reading restored settings");
+          op.setStatus("Flash loaded", "pass", "Saved configuration restored — reading settings");
           op.finish();
           await readAllSettings();
           return;
         } else if (res.acked === false) {
-          op.setStatus("NAK 06:05", "fail", "Module rejected CFG-CFG Load (06:05)");
+          op.setStatus("Rejected", "fail", "Rejected by module");
         } else {
           op.setStatus(
-            isBinOutExpected() ? "ACK timeout (06:05)" : "Load sent (no ACK)",
+            isBinOutExpected() ? "No response" : "Sent",
             isBinOutExpected() ? "fail" : "warn",
             isBinOutExpected()
-              ? "No ACK-ACK/NAK for CFG-CFG Load (06:05)"
-              : "CFG-CFG Load (06:05) sent; enable BIN_OUT to verify ACK"
+              ? "No response from module"
+              : "Command sent; enable binary output to confirm completion"
           );
         }
       } catch (error) {
-        op.setStatus("TX failed", "fail", error.message || "Write error");
+        op.setStatus("Send failed", "fail", error.message || "Write error");
       } finally {
         op.finish();
       }
@@ -1517,7 +1493,7 @@
       const op = beginOperation("header");
       state.readingSettings = false;
       try {
-        op.setStatus("Clearing Flash...", "neutral", "Sending CFG-CFG Clear (06:05)");
+        op.setStatus("Clearing Flash...", "neutral", "Erasing saved configuration from Flash...");
         const res = await sendCasicSetWaitAck(
           C.encodeCfgCfg(C.CFG_CFG_MODE.CLEAR, 0xffff),
           C.CLASS_CFG,
@@ -1528,22 +1504,22 @@
         if (!op.isCurrent()) return;
 
         if (res.status === "tx_error") {
-          op.setStatus("TX failed", "fail", res.error || "Write error");
+          op.setStatus("Send failed", "fail", res.error || "Write error");
         } else if (res.acked === true) {
-          op.setStatus("Flash cleared", "pass", "CFG-CFG Clear (06:05) ACK — saved Flash erased");
+          op.setStatus("Flash cleared", "pass", "Saved Flash configuration erased");
         } else if (res.acked === false) {
-          op.setStatus("NAK 06:05", "fail", "Module rejected CFG-CFG Clear (06:05)");
+          op.setStatus("Rejected", "fail", "Rejected by module");
         } else {
           op.setStatus(
-            isBinOutExpected() ? "ACK timeout (06:05)" : "Clear sent (no ACK)",
+            isBinOutExpected() ? "No response" : "Sent",
             isBinOutExpected() ? "fail" : "warn",
             isBinOutExpected()
-              ? "No ACK-ACK/NAK for CFG-CFG Clear (06:05)"
-              : "CFG-CFG Clear (06:05) sent; enable BIN_OUT to verify ACK"
+              ? "No response from module"
+              : "Command sent; enable binary output to confirm completion"
           );
         }
       } catch (error) {
-        op.setStatus("TX failed", "fail", error.message || "Write error");
+        op.setStatus("Send failed", "fail", error.message || "Write error");
       } finally {
         op.finish();
       }
@@ -2330,14 +2306,18 @@
   });
 
   function clampInt(raw, min, max, fallback) {
+    if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") return fallback;
+    if (typeof raw === "string" && raw.trim() === "") return fallback;
     const n = Math.round(Number(raw));
-    if (raw === "" || !Number.isFinite(n)) return fallback;
+    if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
   }
 
   function clampFloat(raw, min, max, fallback) {
+    if (raw === null || raw === undefined || raw === "" || typeof raw === "boolean") return fallback;
+    if (typeof raw === "string" && raw.trim() === "") return fallback;
     const n = Number(raw);
-    if (raw === "" || !Number.isFinite(n)) return fallback;
+    if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
   }
 

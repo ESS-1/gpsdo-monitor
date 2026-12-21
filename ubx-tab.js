@@ -309,12 +309,16 @@
   }
 
   function clampInt(val, min, max, fallback) {
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return fallback;
+    if (typeof val === "string" && val.trim() === "") return fallback;
     const n = Math.round(Number(val));
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
   }
 
   function clampNum(val, min, max, fallback) {
+    if (val === null || val === undefined || val === "" || typeof val === "boolean") return fallback;
+    if (typeof val === "string" && val.trim() === "") return fallback;
     const n = Number(val);
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, n));
@@ -451,7 +455,7 @@
         } else if (unsupportedByModule) {
           row.descEl.textContent = `${item.desc} · n/a on module`;
         } else if (noReply) {
-          row.descEl.textContent = `${item.desc} · no reply`;
+          row.descEl.textContent = `${item.desc} · No response`;
         } else {
           row.descEl.textContent = item.desc;
         }
@@ -841,7 +845,7 @@
     rateInput.value = String(Math.max(1, item.defaultRate || 1));
     rateInput.className = "msg-rate-input";
     rateInput.setAttribute("aria-label", `${item.name} divider`);
-    rateInput.title = "Epoch rate divider (1..255)";
+    rateInput.title = "Send every N epochs (1–255)";
     rateInput.dataset.ubxRateKey = item.key;
 
     const cb = document.createElement("input");
@@ -961,27 +965,18 @@
   }
 
   function updateBaudWarningBanner() {
-    if (!elements.baudWarning) return;
-    const connectedBaud = Number(window.gpsdoSerialGetBaudRate?.() || 0);
-    const targetBaud = Number(state.cfgPrt?.baudRate || 0);
-    if (connectedBaud > 0 && targetBaud > 0 && connectedBaud !== targetBaud) {
-      elements.baudWarning.hidden = false;
-      elements.baudWarning.innerHTML =
-        `<strong>Baud Mismatch Notice:</strong> Connected serial baud is <code>${connectedBaud}</code> bps while receiver UART reported <code>${targetBaud}</code> bps. If talking over a bridge MCU, changing the module baud without matching the bridge breaks communication.`;
-    } else {
-      elements.baudWarning.hidden = true;
-      elements.baudWarning.innerHTML = "";
-    }
-    if (elements.portBaudHint) {
-      const selectedBaud = Number(elements.prtBaudSelect?.value || 0);
-      if (connectedBaud > 0 && selectedBaud > 0 && connectedBaud !== selectedBaud) {
-        elements.portBaudHint.textContent = `Pending baud (${selectedBaud}) differs from current serial connection (${connectedBaud} bps).`;
-        elements.portBaudHint.hidden = false;
-      } else {
-        elements.portBaudHint.textContent = "";
-        elements.portBaudHint.hidden = true;
-      }
-    }
+    const portId = state.cfgPrt ? Number(state.cfgPrt.portId) : null;
+    const isCfgPrtUart = portId === 1 || portId === 2;
+    const selectedPortId = elements.prtPortId ? Number(elements.prtPortId.value) : 1;
+    const isSelectedUart = selectedPortId === 1 || selectedPortId === 2;
+    S.renderLowBaudWarning({
+      bannerEl: elements.baudWarning,
+      hintEl: elements.portBaudHint,
+      activeBaud: isCfgPrtUart ? state.cfgPrt?.baudRate : null,
+      selectedBaud: isSelectedUart ? elements.prtBaudSelect?.value : null,
+      showSelectedHint: isCfgPrtUart || state.baudSelectTouched,
+      protocolLabel: "UBX"
+    });
   }
 
   // ---- Apply decoded responses to UI ----
@@ -1013,6 +1008,7 @@
     state.cfgPrt = prt;
     setSelectValue(elements.prtPortId, prt.portId);
     setSelectValue(elements.prtBaudSelect, prt.baudRate, "custom");
+    if (fromModule) state.baudSelectTouched = false;
     setSelectValue(elements.prtDataBits, prt.dataBits);
     setSelectValue(elements.prtParity, prt.parity);
     setSelectValue(elements.prtStopBits, prt.stopBits);
@@ -1173,13 +1169,13 @@
     setSelectValue(elements.tmodePosType, tmode.isLla ? "lla" : "ecef");
     toggleTmodePosFields();
     if (tmode.isLla) {
-      if (elements.fixedLat && tmode.latDeg !== null) elements.fixedLat.value = Number(tmode.latDeg).toFixed(8);
-      if (elements.fixedLon && tmode.lonDeg !== null) elements.fixedLon.value = Number(tmode.lonDeg).toFixed(8);
-      if (elements.fixedAlt && tmode.altM !== null) elements.fixedAlt.value = Number(tmode.altM).toFixed(4);
+      if (elements.fixedLat && Number.isFinite(tmode.latDeg)) elements.fixedLat.value = Number(tmode.latDeg).toFixed(8);
+      if (elements.fixedLon && Number.isFinite(tmode.lonDeg)) elements.fixedLon.value = Number(tmode.lonDeg).toFixed(8);
+      if (elements.fixedAlt && Number.isFinite(tmode.altM)) elements.fixedAlt.value = Number(tmode.altM).toFixed(4);
     } else {
-      if (elements.fixedX && tmode.ecefXM !== null) elements.fixedX.value = Number(tmode.ecefXM).toFixed(4);
-      if (elements.fixedY && tmode.ecefYM !== null) elements.fixedY.value = Number(tmode.ecefYM).toFixed(4);
-      if (elements.fixedZ && tmode.ecefZM !== null) elements.fixedZ.value = Number(tmode.ecefZM).toFixed(4);
+      if (elements.fixedX && Number.isFinite(tmode.ecefXM)) elements.fixedX.value = Number(tmode.ecefXM).toFixed(4);
+      if (elements.fixedY && Number.isFinite(tmode.ecefYM)) elements.fixedY.value = Number(tmode.ecefYM).toFixed(4);
+      if (elements.fixedZ && Number.isFinite(tmode.ecefZM)) elements.fixedZ.value = Number(tmode.ecefZM).toFixed(4);
     }
     if (fromModule) window.ubloxProfileClearCardMarks?.("tmode");
   }
@@ -1281,7 +1277,7 @@
       const inMask = (inUbx ? 0x01 : 0) | (inNmea ? 0x02 : 0) | (inRtcm ? 0x20 : 0);
       const outMask = (outUbx ? 0x01 : 0) | (outNmea ? 0x02 : 0) | (outRtcm ? 0x20 : 0);
       applyCfgPrtToUi({
-        portId: portSuffix === "UART2" ? 2 : (portSuffix === "USB" ? 3 : 1),
+        portId: selectedPortId,
         baudRate: portSuffix === "USB" ? (Number(elements.prtBaudSelect?.value) || 115200) : (v[`CFG-${portSuffix}-BAUDRATE`] ?? (Number(elements.prtBaudSelect?.value) || 115200)),
         dataBits: portSuffix === "USB" ? 8 : (dbMap[v[`CFG-${portSuffix}-DATABITS`]] ?? (Number(elements.prtDataBits?.value) || 8)),
         parity: portSuffix === "USB" ? "N" : (parMap[v[`CFG-${portSuffix}-PARITY`]] ?? (elements.prtParity?.value || "N")),
@@ -1812,6 +1808,7 @@
           "Probe CFG-VALGET",
           { timeoutMs: 1200 }
         );
+        if (!op.isCurrent()) return;
         state.valProbeSupported = probe.status === "ok";
         updateProtocolModeUi();
       }
@@ -1908,6 +1905,7 @@
           `CFG-MSG ${item.name}`,
           { timeoutMs: 1100, matchFn: (d) => d.data.targetKey === item.key }
         );
+        if (!op.isCurrent()) return;
         if (res.dataReceived) {
           msgOk += 1;
           state.unsupportedMsgKeys.delete(item.key);
@@ -1952,6 +1950,10 @@
         for (const [id, row] of gnssRowsById.entries()) {
           if (state.unsupportedValKeys.has(row.item.valKey)) continue;
           items.push({ key: row.item.valKey, value: Boolean(row.cb.checked) });
+        }
+        if (items.length === 0) {
+          op.setStatus("No keys", "warn", "No supported CFG-SIGNAL-* keys to apply");
+          return;
         }
         const pkt = U.encodeCfgValset(items, getValLayers());
         op.setStatus("Applying...", "neutral", "Sending CFG-VALSET (CFG-SIGNAL-*)...");
@@ -2021,7 +2023,7 @@
         const suffix = U?.getValPortSuffix?.(portId) || "UART1";
         const dbCode = dataBits === 7 ? 1 : 0;
         const parCode = parity === "O" ? 1 : parity === "E" ? 2 : 0;
-        const sbCode = stopBits === "2" ? 3 : stopBits === "1.5" ? 2 : 1;
+        const sbCode = stopBits === "0.5" ? 0 : stopBits === "2" ? 3 : stopBits === "1.5" ? 2 : 1;
         const items = suffix === "USB"
           ? [
               { key: "CFG-USBINPROT-UBX", value: inUbx },
@@ -2101,6 +2103,10 @@
           const rate = row.cb.checked ? clampInt(row.rateInput.value, 1, 255, 1) : 0;
           items.push({ key: portValKey, value: rate });
         }
+        if (items.length === 0) {
+          op.setStatus("No keys", "warn", `No supported MSGOUT keys to apply for ${portSuffix}`);
+          return;
+        }
         op.setStatus("Applying...", "neutral", `Sending CFG-VALSET MSGOUT (${items.length} keys, ${portSuffix})...`);
         const pkt = U.encodeCfgValset(items, getValLayers());
         const res = await sendUbxSetWaitAck(pkt, U.CLASS_CFG, 0x8a, `CFG-VALSET MSGOUT ${portSuffix}`);
@@ -2130,6 +2136,7 @@
         }
         const pkt = U.encodeCfgMsgSet(item.cls, item.id, payloadRates);
         const res = await sendUbxSetWaitAck(pkt, U.CLASS_CFG, 0x01, `CFG-MSG ${item.name}=${rate}`, 1000);
+        if (!op.isCurrent()) return;
         if (res.acked === true) {
           ok += 1;
           if (Array.isArray(payloadRates)) state.cfgMsgRatesFull[item.key] = payloadRates;
@@ -2183,6 +2190,10 @@
           { key: "CFG-NMEA-MAXSVS", value: nmeaMaxSv === 0 ? 0 : (nmeaMaxSv <= 8 ? 8 : (nmeaMaxSv <= 12 ? 12 : 16)) }
         ];
         const items = candidates.filter((it) => !state.unsupportedValKeys.has(it.key));
+        if (items.length === 0) {
+          op.setStatus("No keys", "warn", "No supported RATE/NAVSPG/MOT/SBAS/NMEA keys to apply");
+          return;
+        }
         op.setStatus("Applying...", "neutral", "Sending CFG-VALSET RATE/NAVSPG/MOT/SBAS/NMEA...");
         const res = await sendUbxSetWaitAck(U.encodeCfgValset(items, getValLayers()), U.CLASS_CFG, 0x8a, "CFG-VALSET NAV");
         if (!op.isCurrent()) return;
@@ -2339,12 +2350,12 @@
       const svinMinDurS = clampInt(elements.svinMinDur?.value, 0, 86400, 60);
       const svinAccLimitMm = Math.round(clampNum(elements.svinAccLimitM?.value, 0.001, 100000, 2.0) * 1000);
       const fixedPosAccMm = Math.round(clampNum(elements.fixedAccM?.value, 0, 100000, 0.5) * 1000);
-      const ecefXM = Number(elements.fixedX?.value || 0);
-      const ecefYM = Number(elements.fixedY?.value || 0);
-      const ecefZM = Number(elements.fixedZ?.value || 0);
-      const latDeg = Number(elements.fixedLat?.value || 0);
-      const lonDeg = Number(elements.fixedLon?.value || 0);
-      const altM = Number(elements.fixedAlt?.value || 0);
+      const ecefXM = clampNum(elements.fixedX?.value, -1e8, 1e8, 0);
+      const ecefYM = clampNum(elements.fixedY?.value, -1e8, 1e8, 0);
+      const ecefZM = clampNum(elements.fixedZ?.value, -1e8, 1e8, 0);
+      const latDeg = clampNum(elements.fixedLat?.value, -90, 90, 0);
+      const lonDeg = clampNum(elements.fixedLon?.value, -180, 180, 0);
+      const altM = clampNum(elements.fixedAlt?.value, -10000, 100000, 0);
 
       if (isValMode()) {
         const items = [
@@ -2482,6 +2493,10 @@
           { key: "CFG-ITFM-CWTHRESHOLD", value: cwThreshold }
         ];
         const items = candidates.filter((it) => !state.unsupportedValKeys.has(it.key));
+        if (items.length === 0) {
+          op.setStatus("No keys", "warn", "No supported ANT/ITFM keys to apply");
+          return;
+        }
         op.setStatus("Applying...", "neutral", `Sending CFG-VALSET (${items.length} ANT/ITFM keys)...`);
         const res = await sendUbxSetWaitAck(U.encodeCfgValset(items, getValLayers()), U.CLASS_CFG, 0x8a, "CFG-VALSET ANT/ITFM");
         if (!op.isCurrent()) return;
@@ -2708,13 +2723,13 @@
     try {
       const targetMask = deviceMask !== undefined ? deviceMask : getDefaultCfgDeviceMask();
       const maskHex = targetMask === null ? "auto(12B)" : `0x${S.hexByte(targetMask)}`;
-      op.setStatus(`${label}...`, "neutral", `Sending CFG-CFG ${action} (06:09, mask=0xFFFF, dev=${maskHex})...`);
+      op.setStatus(`${label}...`, "neutral", `Running ${label}...`);
       const pkt = U.encodeCfgCfgAction(action, 0x0000ffff, targetMask);
       const res = await sendUbxSetWaitAck(pkt, U.CLASS_CFG, 0x09, `CFG-CFG ${action} dev=${maskHex}`);
       if (!op.isCurrent()) return;
-      if (res.acked === true) op.setStatus(`${label} OK`, "pass", `CFG-CFG ${action} acknowledged (dev=${maskHex}, mask=0xFFFF)`);
-      else if (res.acked === false) op.setStatus(`${label} NAK`, "fail", `Receiver rejected ${label} (dev=${maskHex}) — memory may not be fitted or supported`);
-      else op.setStatus("ACK Timeout", "warn", `No ACK-ACK for CFG-CFG ${action} (dev=${maskHex})`);
+      if (res.acked === true) op.setStatus(`${label} OK`, "pass", `${label} confirmed by module`);
+      else if (res.acked === false) op.setStatus("Rejected", "fail", `${label} rejected by module — this memory may not be available`);
+      else op.setStatus("No response", "warn", `No confirmation from module for ${label}`);
     } finally {
       op.finish();
     }
@@ -2726,13 +2741,15 @@
     try {
       if (alsoClearCfg) {
         const clearDev = getDefaultCfgDeviceMask();
-        op.setStatus("Clearing config...", "neutral", `Sending CFG-CFG clear (dev=0x${S.hexByte(clearDev)}) before reset...`);
+        op.setStatus("Clearing config...", "neutral", "Clearing saved configuration before reset...");
         await sendUbxSetWaitAck(U.encodeCfgCfgAction("clear", 0x0000ffff, clearDev), U.CLASS_CFG, 0x09, "CFG-CFG clear", 1200);
       }
-      if (!isConnected()) return;
+      if (!op.isCurrent()) return;
       const pkt = U.encodeCfgRst(navBbrMask, resetMode);
       await sendUbxFireForget(pkt, U.CLASS_CFG, 0x04, `CFG-RST ${label}`);
-      op.setStatus("Sent", "pass", `${label} (BBR=0x${navBbrMask.toString(16).toUpperCase().padStart(4, "0")}, mode=0x${S.hexByte(resetMode)}) dispatched`);
+      op.setStatus("Sent", "pass", `${label} command sent`);
+    } catch (error) {
+      op.setStatus("Send failed", "fail", error?.message || "Write error");
     } finally {
       op.finish();
     }
@@ -3165,10 +3182,10 @@
     }
 
     if (elements.clkDriftValue && elements.clkDriftDetail) {
-      if (clk && clk.hasData !== false) {
+      if (clk && clk.hasData !== false && Number.isFinite(clk.driftPpb)) {
         const sign = clk.driftPpb >= 0 ? "+" : "";
-        elements.clkDriftValue.textContent = `${sign}${Number(clk.driftPpb).toFixed(1)} ppb`;
-        elements.clkDriftDetail.textContent = `Bias: ${clk.clkBNs} ns · iTOW: ${clk.iTOW ?? "--"}`;
+        elements.clkDriftValue.textContent = `${sign}${clk.driftPpb.toFixed(1)} ppb`;
+        elements.clkDriftDetail.textContent = `Bias: ${clk.clkBNs ?? "--"} ns · iTOW: ${clk.iTOW ?? "--"}`;
       } else {
         elements.clkDriftValue.textContent = "--";
         elements.clkDriftDetail.textContent = "NAV-CLOCK (01:22)";
@@ -3176,9 +3193,9 @@
     }
 
     if (elements.clkAccValue && elements.clkAccDetail) {
-      if (clk && clk.hasData !== false) {
-        elements.clkAccValue.textContent = `${clk.tAccNs} ns / ${Number(clk.fAccPpb).toFixed(3)} ppb`;
-        elements.clkAccDetail.textContent = `1σ time & freq uncertainty (${clk.fAccPsS} ps/s)`;
+      if (clk && clk.hasData !== false && Number.isFinite(clk.fAccPpb)) {
+        elements.clkAccValue.textContent = `${clk.tAccNs ?? "--"} ns / ${clk.fAccPpb.toFixed(3)} ppb`;
+        elements.clkAccDetail.textContent = `1σ time & freq uncertainty (${clk.fAccPsS ?? "--"} ps/s)`;
       } else {
         elements.clkAccValue.textContent = "--";
         elements.clkAccDetail.textContent = "tAcc / fAcc";
@@ -3187,9 +3204,15 @@
 
     if (elements.tpQerrValue && elements.tpQerrDetail) {
       if (tp && tp.hasData !== false) {
-        const sign = tp.qErrNs >= 0 ? "+" : "";
-        elements.tpQerrValue.textContent = tp.qErrInvalid ? "Invalid" : `${sign}${Number(tp.qErrNs).toFixed(3)} ns`;
-        elements.tpQerrDetail.textContent = `${tp.qErrPs} ps · ${tp.refGnss || tp.timeBaseName} · WN ${tp.wn ?? "--"}`;
+        if (tp.qErrInvalid) {
+          elements.tpQerrValue.textContent = "Invalid";
+        } else if (Number.isFinite(tp.qErrNs)) {
+          const sign = tp.qErrNs >= 0 ? "+" : "";
+          elements.tpQerrValue.textContent = `${sign}${tp.qErrNs.toFixed(3)} ns`;
+        } else {
+          elements.tpQerrValue.textContent = "--";
+        }
+        elements.tpQerrDetail.textContent = `${tp.qErrPs ?? "--"} ps · ${tp.refGnss || tp.timeBaseName} · WN ${tp.wn ?? "--"}`;
       } else {
         elements.tpQerrValue.textContent = "--";
         elements.tpQerrDetail.textContent = "TIM-TP (0D:01) · qErr in ns & ps";
@@ -3535,10 +3558,12 @@
           op.setStatus(res.dataReceived ? "MON-RF OK" : "No MON-RF", res.dataReceived ? "pass" : "warn", "MON-RF polled");
         } else {
           const hw = await sendUbxPollWait(U.encodeMonHwPoll(), U.CLASS_MON, 0x09, "Poll MON-HW", { timeoutMs: 1200 });
+          let rf = null;
           if (!hw.dataReceived && op.isCurrent()) {
-            await sendUbxPollWait(U.encodeMonRfPoll(), U.CLASS_MON, 0x38, "Poll MON-RF", { timeoutMs: 1200 });
+            rf = await sendUbxPollWait(U.encodeMonRfPoll(), U.CLASS_MON, 0x38, "Poll MON-RF", { timeoutMs: 1200 });
           }
-          op.setStatus("RF Polled", "pass", "Antenna / RF diagnostics queried");
+          const ok = Boolean(hw.dataReceived || rf?.dataReceived);
+          op.setStatus(ok ? "RF Polled" : "No RF Reply", ok ? "pass" : "warn", ok ? "Antenna / RF diagnostics queried" : "No MON-HW or MON-RF reply received");
         }
       } finally {
         op.finish();
@@ -3548,6 +3573,7 @@
     elements.applyGnssBtn?.addEventListener("click", applyGnssConfig);
     const applyGnssPreset = (enabledIds) => {
       for (const [id, row] of gnssRowsById.entries()) {
+        if (row.cb.disabled) continue;
         row.cb.checked = enabledIds.includes(id);
       }
       applyGnssConfig();
@@ -3596,6 +3622,7 @@
     elements.applyMsgBtn?.addEventListener("click", applyMsgConfig);
     const applyMsgPreset = (enabledMap) => {
       for (const [key, row] of msgRowsByKey.entries()) {
+        if (row.cb.disabled) continue;
         const rate = enabledMap[key] ?? 0;
         row.cb.checked = rate > 0;
         if (rate > 0) row.rateInput.value = String(rate);
@@ -3861,7 +3888,12 @@
     if (elements.txtLog) {
       elements.txtLog.textContent = "No MON-VER or u-blox $G*TXT messages received yet.";
     }
+    cancelPendingWaiters();
+    state.activeOpSeq += 1;
+    state.activeOpBusy = false;
+    disarmAllButtons();
     updateProtocolModeUi();
+    updateButtonsEnabled();
     clearCardStatuses();
     renderTrendCharts();
     scheduleRender();
