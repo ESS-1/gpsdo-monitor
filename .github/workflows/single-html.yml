@@ -1,0 +1,61 @@
+name: Build single HTML
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download monolith and esbuild
+        env:
+          MONOLITH_VERSION: v2.12.0
+          ESBUILD_VERSION: 0.25.12
+        run: |
+          curl -fsSL "https://github.com/Y2Z/monolith/releases/download/${MONOLITH_VERSION}/monolith-cli-linux-x86_64" \
+            -o "$RUNNER_TEMP/monolith"
+          curl -fsSL "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-${ESBUILD_VERSION}.tgz" \
+            | tar -xz -C "$RUNNER_TEMP" --strip-components=2 package/bin/esbuild
+          chmod +x "$RUNNER_TEMP/monolith" "$RUNNER_TEMP/esbuild"
+
+      - name: Minify assets and build single HTML
+        run: |
+          STAGE="$(mktemp -d)"
+          trap 'rm -rf "$STAGE"' EXIT
+
+          rsync -a --exclude={'.git','.github','.aistudio','node_modules','dist','src'} ./ "$STAGE/"
+
+          find "$STAGE" -type f \( -name '*.js' -o -name '*.css' \) -print0 |
+            while IFS= read -r -d '' file; do
+              "$RUNNER_TEMP/esbuild" "$file" --minify --allow-overwrite --outfile="$file"
+            done
+
+          mkdir -p dist
+          "$RUNNER_TEMP/monolith" -M "file://$STAGE/index.html" -o dist/gpsdo-monitor.html
+          ls -lh dist/gpsdo-monitor.html
+
+      - name: Upload artifact (main / manual run)
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/gpsdo-monitor.html
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Create GitHub Release (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/gpsdo-monitor.html --generate-notes
