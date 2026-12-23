@@ -40,6 +40,22 @@ jobs:
               "$RUNNER_TEMP/esbuild" "$file" --minify --allow-overwrite --outfile="$file"
             done
 
+          python3 - "$STAGE/index.html" <<'PY'
+          import re, sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          html = p.read_text("utf-8")
+          i = html.lower().index("</head>")
+          head, rest = html[:i], html[i:]
+          moved = []
+          def take(m):
+              moved.append(re.sub(r'\s+defer(?:=(?:"[^"]*"|\'[^\']*\'|[^\s>]*))?', "", m.group(1), flags=re.I))
+              return ""
+          head = re.sub(r'[ \t]*(<script\b[^>]*\bdefer\b[^>]*>\s*</script>)[ \t]*\r?\n?', take, head, flags=re.I)
+          j = rest.lower().rindex("</body>")
+          p.write_text(head + rest[:j] + "".join(f"  {s}\n" for s in moved) + rest[j:], "utf-8")
+          PY
+
           mkdir -p dist
           "$RUNNER_TEMP/monolith" -M "file://$STAGE/index.html" -o dist/gpsdo-monitor.html
           ls -lh dist/gpsdo-monitor.html
